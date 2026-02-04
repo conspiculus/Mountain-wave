@@ -729,15 +729,14 @@ async def generate_today_forecast(region_id: str, region_data: dict) -> RegionFo
     # Calculate safety status
     status, reason, mw_status = calculate_safety_status(avg_winds, None)
     
-    # Build raw data summary for verification
+    # Build raw data summary for verification - include ALL stations
     raw_summary_lines = [
         f"DATA BASED ON {data_time}",
         f"VALID {valid_time} FOR USE {use_time}",
         "",
         "FT       9000   12000   18000",
     ]
-    for station in stations:
-        fb_station = station.get("fb_station", station["id"])
+    for fb_station in ["DEN", "PUB", "GJT", "ALS"]:
         if fb_station in stations_data:
             sd = stations_data[fb_station]
             rw = sd.get("raw_winds", {})
