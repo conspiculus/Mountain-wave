@@ -735,18 +735,6 @@ async def generate_forecast_with_live_data(region_id: str, region_data: dict) ->
         forecasts=forecasts,
         last_updated=datetime.now(timezone.utc).isoformat()
     )
-            mountain_wave=mw_status
-        ))
-    
-    return RegionForecast(
-        region_id=region_id,
-        region_name=region_data["name"],
-        region_description=region_data["description"],
-        elevation_ft=region_data["elevation_ft"],
-        stations=region_data["stations"],
-        forecasts=forecasts,
-        last_updated=datetime.now(timezone.utc).isoformat()
-    )
 
 
 # API Routes
