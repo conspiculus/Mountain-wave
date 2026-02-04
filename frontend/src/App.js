@@ -265,19 +265,19 @@ function ForecastCard({ day, idx, isToday, style, stations }) {
           </Tabs>
 
           <div className="bg-slate-50 border border-slate-200">
-            <div className="grid grid-cols-[60px_55px_1fr_45px] px-3 py-2 border-b border-slate-200 bg-slate-100">
+            <div className="grid grid-cols-[55px_50px_55px_45px] px-2 py-2 border-b border-slate-200 bg-slate-100 gap-1">
               <span className="font-mono text-xs uppercase text-slate-500">Alt</span>
               <span className="font-mono text-xs uppercase text-slate-500">Dir</span>
-              <span className="font-mono text-xs uppercase text-slate-500">Speed</span>
-              <span className="font-mono text-xs uppercase text-slate-500">Temp</span>
+              <span className="font-mono text-xs uppercase text-slate-500">Spd</span>
+              <span className="font-mono text-xs uppercase text-slate-500">Tmp</span>
             </div>
-            <div className="px-3">
+            <div className="px-2">
               {displayWinds.map((w, wi) => (
-                <div key={wi} className="grid grid-cols-[60px_55px_1fr_45px] py-2 border-b border-slate-100 last:border-b-0">
+                <div key={wi} className="grid grid-cols-[55px_50px_55px_45px] py-2 border-b border-slate-100 last:border-b-0 gap-1">
                   <span className="font-mono text-xs bg-slate-100 px-1 py-0.5 w-fit">{w.altitude_ft.toLocaleString()}'</span>
                   <span className="font-mono text-sm">{w.wind_direction_deg}°</span>
-                  <span className="font-mono text-sm font-medium">{w.wind_speed_kts} kts</span>
-                  <span className="font-mono text-sm">{w.temperature_c}°C</span>
+                  <span className="font-mono text-sm font-medium">{w.wind_speed_kts}kt</span>
+                  <span className="font-mono text-sm">{w.temperature_c}°</span>
                 </div>
               ))}
             </div>
