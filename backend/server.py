@@ -275,63 +275,75 @@ async def fetch_winds_aloft_6hr(stations: List[str]) -> Dict[str, Any]:
 
 def parse_winds_aloft_text(raw_text: str, target_stations: List[str]) -> Dict[str, Dict]:
     """
-    Parse FB Winds text format.
+    Parse FB Winds text format using FIXED-WIDTH columns.
     
-    Column positions (0-indexed after station ID):
+    The FB winds format uses fixed column positions:
     FT  3000    6000    9000   12000   18000   24000  30000  34000  39000
-        col0    col1    col2   col3    col4    col5   col6   col7   col8
+    Columns start at approximately:
+    Station: 0-3
+    3000: 4-11
+    6000: 12-19
+    9000: 20-27
+    12000: 28-35
+    18000: 36-43
+    24000: 44-51
+    30000: 52-58
+    34000: 59-65
+    39000: 66-72
     """
     parsed_data = {}
     
     lines = raw_text.strip().split('\n')
     
-    # Column index to altitude mapping
-    altitude_map = {
-        0: 3000,
-        1: 6000, 
-        2: 9000,
-        3: 12000,
-        4: 18000,
-        5: 24000,
-        6: 30000,
-        7: 34000,
-        8: 39000
+    # Column positions (start, end) for each altitude
+    # Based on the fixed-width format of FB winds
+    col_positions = {
+        3000: (4, 12),
+        6000: (12, 20),
+        9000: (20, 28),
+        12000: (28, 36),
+        18000: (36, 44),
+        24000: (44, 52),
+        30000: (52, 59),
+        34000: (59, 66),
+        39000: (66, 73)
     }
     
     for line in lines:
         original_line = line
-        line = line.strip()
-        if not line:
+        
+        # Skip header lines
+        if not line.strip():
             continue
-        if line.startswith(('FT', '000', 'FB', 'DATA', 'VALID')):
+        if line.strip().startswith(('FT', '000', 'FB', 'DATA', 'VALID', 'TEMPS')):
             continue
-            
+        
+        # Get station ID (first 3 characters)
         parts = line.split()
-        if len(parts) < 2:
+        if not parts:
             continue
-            
         station_id = parts[0]
+        
         if station_id not in target_stations:
             continue
-            
+        
         winds = {}
         raw_winds = {}
-        wind_parts = parts[1:]
         
-        for idx, wind_str in enumerate(wind_parts):
-            if idx >= len(altitude_map):
-                break
+        # Extract wind data from fixed-width columns
+        for altitude, (start, end) in col_positions.items():
+            if len(line) > start:
+                wind_str = line[start:end].strip()
+                raw_winds[altitude] = wind_str if wind_str else "N/A"
                 
-            altitude = altitude_map[idx]
-            raw_winds[altitude] = wind_str
-            
-            # Only process altitudes we care about
-            if altitude not in ALTITUDE_LEVELS:
-                continue
+                # Only process altitudes we care about
+                if altitude not in ALTITUDE_LEVELS:
+                    continue
                 
-            wind_info = decode_wind_temp(wind_str, altitude)
-            if wind_info:
-                winds[altitude] = wind_info
+                if wind_str:
+                    wind_info = decode_wind_temp(wind_str, altitude)
+                    if wind_info:
+                        winds[altitude] = wind_info
         
         if winds:
             parsed_data[station_id] = {
