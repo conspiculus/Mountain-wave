@@ -3,6 +3,7 @@ import "@/App.css";
 import axios from "axios";
 import { Mountain, RefreshCw, Plane, AlertTriangle, CloudSun, Eye, Waves } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 
@@ -47,9 +48,9 @@ function App() {
   const currentRegion = regions.find(r => r.id === selectedRegion);
 
   const getStatusStyle = (status) => {
-    if (status === "safe") return { bar: "bg-emerald-600", box: "bg-emerald-50 border-emerald-400", badge: "bg-emerald-50 text-emerald-800 border-emerald-400", label: "GO" };
-    if (status === "danger") return { bar: "bg-red-600", box: "bg-red-50 border-red-400", badge: "bg-red-50 text-red-800 border-red-400", label: "NO-GO" };
-    return { bar: "bg-amber-500", box: "bg-amber-50 border-amber-400", badge: "bg-amber-50 text-amber-800 border-amber-400", label: "CAUTION" };
+    if (status === "safe") return { bar: "bg-emerald-600", box: "bg-emerald-50 border-emerald-400" };
+    if (status === "danger") return { bar: "bg-red-600", box: "bg-red-50 border-red-400" };
+    return { bar: "bg-amber-500", box: "bg-amber-50 border-amber-400" };
   };
 
   const renderSkeleton = () => {
@@ -78,78 +79,15 @@ function App() {
       const style = getStatusStyle(day.status);
       const isToday = idx === 0;
       
-      const windRows = [];
-      for (let wi = 0; wi < day.winds.length; wi++) {
-        const w = day.winds[wi];
-        windRows.push(
-          <div key={wi} className="grid grid-cols-4 gap-4 py-2 border-b border-slate-100 last:border-b-0">
-            <span className="font-mono text-xs bg-slate-100 px-2 py-1">{w.altitude_ft.toLocaleString()}'</span>
-            <span className="font-mono text-sm">{w.wind_direction_deg}°</span>
-            <span className="font-mono text-sm font-medium">{w.wind_speed_kts} kts</span>
-            <span className="font-mono text-sm">{w.temperature_c}°C</span>
-          </div>
-        );
-      }
-
       cards.push(
-        <div key={day.date} data-testid={`forecast-card-${idx}`} className="bg-white border border-slate-200 overflow-hidden hover:border-slate-300 transition-colors duration-200">
-          <div className={`h-2 ${style.bar}`}></div>
-          <div className="p-5">
-            <div className="mb-4">
-              <h3 className="font-heading font-semibold text-lg text-slate-900 uppercase">{isToday ? "Today" : day.day_name}</h3>
-              <p className="font-mono text-xs text-slate-500">{day.date}</p>
-            </div>
-
-            <div className={`p-3 mb-4 border ${style.box}`}>
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="font-mono text-xs uppercase text-slate-500 mb-1">Max Wind</p>
-                  <p className="font-mono text-2xl font-medium text-slate-900">{day.max_wind_speed} <span className="text-sm">kts</span></p>
-                </div>
-                {day.max_gust_speed && (
-                  <div className="text-right">
-                    <p className="font-mono text-xs uppercase text-slate-500 mb-1">Gusts</p>
-                    <p className="font-mono text-lg font-medium text-slate-700">{day.max_gust_speed} kts</p>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <p className="text-sm text-slate-600 mb-4">{day.status_reason}</p>
-
-            <div className="mb-4">
-              <p className="font-mono text-xs uppercase text-slate-500 mb-2">Winds Aloft</p>
-              <div className="bg-slate-50 border border-slate-200">
-                <div className="grid grid-cols-4 gap-4 px-3 py-2 border-b border-slate-200 bg-slate-100">
-                  <span className="font-mono text-xs uppercase text-slate-500">Alt</span>
-                  <span className="font-mono text-xs uppercase text-slate-500">Dir</span>
-                  <span className="font-mono text-xs uppercase text-slate-500">Speed</span>
-                  <span className="font-mono text-xs uppercase text-slate-500">Temp</span>
-                </div>
-                <div className="px-3">{windRows}</div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div className="flex items-center gap-2 p-2 bg-slate-50 border border-slate-100">
-                <CloudSun className="w-4 h-4 text-slate-500" />
-                <span className="font-mono text-xs text-slate-700 truncate">{day.cloud_cover}</span>
-              </div>
-              <div className="flex items-center gap-2 p-2 bg-slate-50 border border-slate-100">
-                <Eye className="w-4 h-4 text-slate-500" />
-                <span className="font-mono text-xs text-slate-700 truncate">{day.visibility}</span>
-              </div>
-              <div className="flex items-center gap-2 p-2 bg-slate-50 border border-slate-100">
-                <Waves className="w-4 h-4 text-slate-500" />
-                <span className="font-mono text-xs text-slate-700 truncate">{day.turbulence}</span>
-              </div>
-              <div className="flex items-center gap-2 p-2 bg-slate-50 border border-slate-100">
-                <AlertTriangle className="w-4 h-4 text-slate-500" />
-                <span className="font-mono text-xs text-slate-700 truncate">{day.mountain_wave}</span>
-              </div>
-            </div>
-          </div>
-        </div>
+        <ForecastCard 
+          key={day.date} 
+          day={day} 
+          idx={idx} 
+          isToday={isToday} 
+          style={style}
+          stations={forecast.stations}
+        />
       );
     }
     return cards;
@@ -205,6 +143,11 @@ function App() {
                   <h2 className="font-heading font-semibold text-2xl text-slate-900 uppercase">{currentRegion.name}</h2>
                 </div>
                 <p className="text-slate-600">{currentRegion.description}</p>
+                {currentRegion.stations && (
+                  <p className="font-mono text-xs text-slate-500 mt-1">
+                    Stations: {currentRegion.stations.map(s => s.name).join(" • ")}
+                  </p>
+                )}
               </div>
               <div className="flex items-center gap-6">
                 <div className="text-right">
@@ -226,15 +169,15 @@ function App() {
           <span className="font-heading font-semibold text-sm text-slate-700 uppercase">Mountain Wave Risk:</span>
           <div className="flex items-center gap-2">
             <div className="w-3 h-3 bg-emerald-600"></div>
-            <span className="font-mono text-xs text-slate-600">GO - Light winds or non-westerly</span>
+            <span className="font-mono text-xs text-slate-600">Light winds or non-westerly</span>
           </div>
           <div className="flex items-center gap-2">
             <div className="w-3 h-3 bg-amber-500"></div>
-            <span className="font-mono text-xs text-slate-600">CAUTION - 20-30kts from near west</span>
+            <span className="font-mono text-xs text-slate-600">20-30kts from near west</span>
           </div>
           <div className="flex items-center gap-2">
             <div className="w-3 h-3 bg-red-600"></div>
-            <span className="font-mono text-xs text-slate-600">NO-GO - &gt;30kts from west</span>
+            <span className="font-mono text-xs text-slate-600">&gt;30kts from west</span>
           </div>
         </div>
 
@@ -254,13 +197,112 @@ function App() {
         <div className="mt-12 pt-6 border-t border-slate-200">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
             <div>
-              <p className="text-sm text-slate-500">Mountain wave risk based on interpolated winds at 14,000ft MSL.</p>
-              <p className="text-xs text-slate-400 mt-1">Altitude levels: 9,000' • 12,000' • 15,000' • 18,000' MSL (interpolated at 14,000')</p>
+              <p className="text-sm text-slate-500">Mountain wave risk based on averaged winds at 14,000ft MSL from both stations.</p>
+              <p className="text-xs text-slate-400 mt-1">Altitude levels: 9,000' • 12,000' • 15,000' • 18,000' MSL</p>
             </div>
-            <p className="font-mono text-xs text-slate-400">Westerly winds (240°-300°) at 14,000ft: &lt;25kts GO • 20-30kts CAUTION • &gt;30kts NO-GO</p>
+            <p className="font-mono text-xs text-slate-400">Westerly winds (240°-300°) at 14,000ft: &lt;25kts safe • 20-30kts caution • &gt;30kts danger</p>
           </div>
         </div>
       </main>
+    </div>
+  );
+}
+
+// Separate ForecastCard component with station toggle
+function ForecastCard({ day, idx, isToday, style, stations }) {
+  const [selectedStation, setSelectedStation] = useState("avg");
+  
+  // Get the winds to display based on selection
+  const getDisplayWinds = () => {
+    if (selectedStation === "avg") {
+      return day.winds;
+    }
+    const stationData = day.station_winds.find(sw => sw.station_id === selectedStation);
+    return stationData ? stationData.winds : day.winds;
+  };
+
+  const displayWinds = getDisplayWinds();
+
+  return (
+    <div data-testid={`forecast-card-${idx}`} className="bg-white border border-slate-200 overflow-hidden hover:border-slate-300 transition-colors duration-200">
+      <div className={`h-2 ${style.bar}`}></div>
+      <div className="p-5">
+        <div className="mb-4">
+          <h3 className="font-heading font-semibold text-lg text-slate-900 uppercase">{isToday ? "Today" : day.day_name}</h3>
+          <p className="font-mono text-xs text-slate-500">{day.date}</p>
+        </div>
+
+        <div className={`p-3 mb-4 border ${style.box}`}>
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="font-mono text-xs uppercase text-slate-500 mb-1">Avg Wind</p>
+              <p className="font-mono text-2xl font-medium text-slate-900">{day.avg_wind_speed} <span className="text-sm">kts</span></p>
+            </div>
+            <div className="text-right">
+              <p className="font-mono text-xs uppercase text-slate-500 mb-1">From</p>
+              <p className="font-mono text-xl font-medium text-slate-700">{day.avg_wind_direction}°</p>
+            </div>
+          </div>
+        </div>
+
+        <p className="text-sm text-slate-600 mb-4">{day.status_reason}</p>
+
+        <div className="mb-4">
+          <div className="flex items-center justify-between mb-2">
+            <p className="font-mono text-xs uppercase text-slate-500">Winds Aloft</p>
+          </div>
+          
+          {/* Station Toggle */}
+          <Tabs value={selectedStation} onValueChange={setSelectedStation} className="mb-2">
+            <TabsList className="h-7 p-0.5 bg-slate-100 w-full">
+              <TabsTrigger value="avg" className="text-xs h-6 flex-1 data-[state=active]:bg-white">Average</TabsTrigger>
+              {stations && stations.map(station => (
+                <TabsTrigger key={station.id} value={station.id} className="text-xs h-6 flex-1 data-[state=active]:bg-white">
+                  {station.id}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+
+          <div className="bg-slate-50 border border-slate-200">
+            <div className="grid grid-cols-4 px-3 py-2 border-b border-slate-200 bg-slate-100">
+              <span className="font-mono text-xs uppercase text-slate-500">Alt</span>
+              <span className="font-mono text-xs uppercase text-slate-500 pl-2">Dir</span>
+              <span className="font-mono text-xs uppercase text-slate-500">Speed</span>
+              <span className="font-mono text-xs uppercase text-slate-500">Temp</span>
+            </div>
+            <div className="px-3">
+              {displayWinds.map((w, wi) => (
+                <div key={wi} className="grid grid-cols-4 py-2 border-b border-slate-100 last:border-b-0">
+                  <span className="font-mono text-xs bg-slate-100 px-1 py-0.5 w-fit">{w.altitude_ft.toLocaleString()}'</span>
+                  <span className="font-mono text-sm pl-2">{w.wind_direction_deg}°</span>
+                  <span className="font-mono text-sm font-medium">{w.wind_speed_kts} kts</span>
+                  <span className="font-mono text-sm">{w.temperature_c}°C</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div className="flex items-center gap-2 p-2 bg-slate-50 border border-slate-100">
+            <CloudSun className="w-4 h-4 text-slate-500" />
+            <span className="font-mono text-xs text-slate-700 truncate">{day.cloud_cover}</span>
+          </div>
+          <div className="flex items-center gap-2 p-2 bg-slate-50 border border-slate-100">
+            <Eye className="w-4 h-4 text-slate-500" />
+            <span className="font-mono text-xs text-slate-700 truncate">{day.visibility}</span>
+          </div>
+          <div className="flex items-center gap-2 p-2 bg-slate-50 border border-slate-100">
+            <Waves className="w-4 h-4 text-slate-500" />
+            <span className="font-mono text-xs text-slate-700 truncate">{day.turbulence}</span>
+          </div>
+          <div className="flex items-center gap-2 p-2 bg-slate-50 border border-slate-100">
+            <AlertTriangle className="w-4 h-4 text-slate-500" />
+            <span className="font-mono text-xs text-slate-700 truncate">{day.mountain_wave}</span>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
