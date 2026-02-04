@@ -122,19 +122,117 @@ class ForecastResponse(BaseModel):
     generated_at: str
 
 
-def calculate_safety_status(winds: List[WindData], max_gust: Optional[int] = None) -> tuple:
-    """Calculate safety status based on wind data"""
-    max_wind = max([w.wind_speed_kts for w in winds]) if winds else 0
+def interpolate_wind_at_altitude(winds: List[WindData], target_altitude: int) -> tuple:
+    """Interpolate wind speed and direction at a specific altitude"""
+    # Sort winds by altitude
+    sorted_winds = sorted(winds, key=lambda w: w.altitude_ft)
     
-    # Check gust speed if available
-    effective_max = max(max_wind, max_gust or 0)
+    # Find bracketing altitudes
+    lower_wind = None
+    upper_wind = None
     
-    if max_wind <= WIND_THRESHOLDS["safe"]["max_speed"] and (max_gust or 0) <= WIND_THRESHOLDS["safe"]["max_gust"]:
-        return "safe", f"Light winds ({max_wind} kts max)"
-    elif max_wind <= WIND_THRESHOLDS["caution"]["max_speed"] and (max_gust or 0) <= WIND_THRESHOLDS["caution"]["max_gust"]:
-        return "caution", f"Moderate winds ({max_wind} kts), exercise caution"
+    for w in sorted_winds:
+        if w.altitude_ft <= target_altitude:
+            lower_wind = w
+        if w.altitude_ft >= target_altitude and upper_wind is None:
+            upper_wind = w
+    
+    # If exact match found
+    for w in sorted_winds:
+        if w.altitude_ft == target_altitude:
+            return w.wind_speed_kts, w.wind_direction_deg
+    
+    # If we have both bounds, interpolate
+    if lower_wind and upper_wind and lower_wind.altitude_ft != upper_wind.altitude_ft:
+        ratio = (target_altitude - lower_wind.altitude_ft) / (upper_wind.altitude_ft - lower_wind.altitude_ft)
+        interp_speed = int(lower_wind.wind_speed_kts + ratio * (upper_wind.wind_speed_kts - lower_wind.wind_speed_kts))
+        
+        # Interpolate direction (handle wraparound)
+        dir1 = lower_wind.wind_direction_deg
+        dir2 = upper_wind.wind_direction_deg
+        diff = dir2 - dir1
+        if diff > 180:
+            diff -= 360
+        elif diff < -180:
+            diff += 360
+        interp_dir = int((dir1 + ratio * diff) % 360)
+        
+        return interp_speed, interp_dir
+    
+    # Fallback to nearest
+    if lower_wind:
+        return lower_wind.wind_speed_kts, lower_wind.wind_direction_deg
+    if upper_wind:
+        return upper_wind.wind_speed_kts, upper_wind.wind_direction_deg
+    
+    return 0, 0
+
+
+def degrees_from_west(direction: int) -> int:
+    """Calculate how many degrees a wind direction is from due west (270°)"""
+    diff = abs(direction - WEST_HEADING)
+    if diff > 180:
+        diff = 360 - diff
+    return diff
+
+
+def calculate_mountain_wave_status(winds: List[WindData]) -> tuple:
+    """
+    Calculate mountain wave risk based on interpolated winds at 14,000ft.
+    
+    Mountain wave forms when:
+    - Wind speed at peak height (14,000ft) is >25kts
+    - Wind is from the west (270°)
+    
+    Status logic:
+    - GREEN (safe): <25kts OR winds from north/south (far from west)
+    - AMBER (caution): 20-30kts (25±5) AND near-west heading (within 30°)
+    - RED (danger): >30kts AND close to west heading (within 15°)
+    """
+    # Interpolate wind at 14,000ft (peak height)
+    speed_14k, dir_14k = interpolate_wind_at_altitude(winds, PEAK_ALTITUDE)
+    
+    # Calculate degrees from west
+    deg_from_west = degrees_from_west(dir_14k)
+    
+    # Determine if wind is from westerly direction
+    is_westerly = deg_from_west <= MW_DIR_CAUTION  # Within 30° of west
+    is_very_westerly = deg_from_west <= MW_DIR_DANGER  # Within 15° of west
+    
+    # Speed thresholds
+    speed_low = MW_SPEED_THRESHOLD - MW_SPEED_TOLERANCE  # 20 kts
+    speed_high = MW_SPEED_THRESHOLD + MW_SPEED_TOLERANCE  # 30 kts
+    
+    # Mountain wave status determination
+    mw_status = "None expected"
+    
+    if speed_14k >= speed_high and is_very_westerly:
+        # RED: Strong westerly winds - high mountain wave risk
+        status = "danger"
+        reason = f"Mountain wave likely: {speed_14k}kts from {dir_14k}° at 14,000ft"
+        mw_status = "Strong - likely severe"
+    elif speed_14k >= speed_low and is_westerly:
+        # AMBER: Moderate westerly winds - possible mountain wave
+        status = "caution"
+        reason = f"Mountain wave possible: {speed_14k}kts from {dir_14k}° at 14,000ft"
+        mw_status = "Moderate - possible"
     else:
-        return "danger", f"Strong winds ({max_wind} kts), not recommended for mountain flying"
+        # GREEN: Either low winds or not westerly
+        status = "safe"
+        if speed_14k < speed_low:
+            reason = f"Light winds ({speed_14k}kts at 14,000ft)"
+            mw_status = "None expected"
+        else:
+            reason = f"Winds from {dir_14k}° (not westerly), {speed_14k}kts at 14,000ft"
+            mw_status = "Unlikely - winds not westerly"
+    
+    return status, reason, speed_14k, dir_14k, mw_status
+
+
+def calculate_safety_status(winds: List[WindData], max_gust: Optional[int] = None) -> tuple:
+    """Calculate safety status based on mountain wave criteria"""
+    status, reason, speed_14k, dir_14k, mw_status = calculate_mountain_wave_status(winds)
+    return status, reason, mw_status
 
 
 async def fetch_winds_aloft_data(lat: float, lon: float, stations: List[str]) -> Dict[str, Any]:
