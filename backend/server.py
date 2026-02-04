@@ -34,6 +34,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 # Colorado Mountain Regions with coordinates and stations
+# Maps display stations to FB Winds aloft stations (3-letter codes)
 COLORADO_REGIONS = {
     "front_range": {
         "name": "Front Range",
@@ -42,8 +43,8 @@ COLORADO_REGIONS = {
         "lon": -104.9903,
         "elevation_ft": 14000,
         "stations": [
-            {"id": "BJC", "name": "Broomfield/Jeffco"},
-            {"id": "COS", "name": "Colorado Springs"}
+            {"id": "DEN", "name": "Denver", "fb_station": "DEN"},
+            {"id": "PUB", "name": "Pueblo", "fb_station": "PUB"}
         ]
     },
     "central_mountains": {
@@ -53,8 +54,8 @@ COLORADO_REGIONS = {
         "lon": -106.3176,
         "elevation_ft": 14433,
         "stations": [
-            {"id": "ASE", "name": "Aspen"},
-            {"id": "EGE", "name": "Eagle/Vail"}
+            {"id": "DEN", "name": "Denver", "fb_station": "DEN"},
+            {"id": "GJT", "name": "Grand Junction", "fb_station": "GJT"}
         ]
     },
     "san_juan": {
@@ -64,8 +65,8 @@ COLORADO_REGIONS = {
         "lon": -107.8111,
         "elevation_ft": 14309,
         "stations": [
-            {"id": "DRO", "name": "Durango"},
-            {"id": "GJT", "name": "Grand Junction"}
+            {"id": "ALS", "name": "Alamosa", "fb_station": "ALS"},
+            {"id": "GJT", "name": "Grand Junction", "fb_station": "GJT"}
         ]
     }
 }
