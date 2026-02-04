@@ -481,7 +481,8 @@ async def get_regions():
                 "description": data["description"],
                 "elevation_ft": data["elevation_ft"],
                 "lat": data["lat"],
-                "lon": data["lon"]
+                "lon": data["lon"],
+                "stations": data["stations"]
             }
             for region_id, data in COLORADO_REGIONS.items()
         ]
