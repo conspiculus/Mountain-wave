@@ -33,8 +33,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Colorado Mountain Regions with coordinates and stations
-# Maps display stations to FB Winds aloft stations (3-letter codes)
+# Colorado Mountain Regions - Front Range only
 COLORADO_REGIONS = {
     "front_range": {
         "name": "Front Range",
@@ -45,28 +44,6 @@ COLORADO_REGIONS = {
         "stations": [
             {"id": "DEN", "name": "Denver", "fb_station": "DEN"},
             {"id": "PUB", "name": "Pueblo", "fb_station": "PUB"}
-        ]
-    },
-    "central_mountains": {
-        "name": "Central Mountains",
-        "description": "Leadville, Aspen, Vail area",
-        "lat": 39.1911,
-        "lon": -106.3176,
-        "elevation_ft": 14433,
-        "stations": [
-            {"id": "DEN", "name": "Denver", "fb_station": "DEN"},
-            {"id": "GJT", "name": "Grand Junction", "fb_station": "GJT"}
-        ]
-    },
-    "san_juan": {
-        "name": "San Juan Mountains",
-        "description": "Southwest Colorado - Telluride, Durango",
-        "lat": 37.8714,
-        "lon": -107.8111,
-        "elevation_ft": 14309,
-        "stations": [
-            {"id": "ALS", "name": "Alamosa", "fb_station": "ALS"},
-            {"id": "GJT", "name": "Grand Junction", "fb_station": "GJT"}
         ]
     }
 }
