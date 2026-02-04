@@ -1,0 +1,146 @@
+{
+  "identity": {
+    "name": "E1 - The Anti-AI Designer",
+    "mission": "Create a high-altitude, Swiss-inspired aviation weather dashboard that prioritizes pilot safety and data clarity over generic SaaS aesthetics.",
+    "tone": "Technical, Crisp, Authoritative, High-Contrast, 'Alpine Day'"
+  },
+  "typography": {
+    "font_family": {
+      "headings": "Barlow Condensed, sans-serif",
+      "body": "IBM Plex Sans, sans-serif",
+      "mono": "JetBrains Mono, monospace"
+    },
+    "google_fonts_import": "<link href='https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap' rel='stylesheet'>",
+    "usage": {
+      "h1": "font-heading font-bold text-4xl tracking-tight uppercase",
+      "h2": "font-heading font-semibold text-2xl tracking-tight uppercase text-slate-700",
+      "body": "font-body text-slate-600 leading-relaxed",
+      "data_label": "font-mono text-xs uppercase tracking-wider text-slate-500",
+      "data_value": "font-mono font-medium text-slate-900"
+    }
+  },
+  "colors": {
+    "palette": {
+      "background": "#F8FAFC",
+      "surface": "#FFFFFF",
+      "border": "#E2E8F0",
+      "text_primary": "#0F172A",
+      "text_secondary": "#475569",
+      "brand_accent": "#0369A1"
+    },
+    "safety_system": {
+      "safe": {
+        "bg": "#ECFDF5",
+        "text": "#065F46",
+        "border": "#10B981",
+        "indicator": "#059669"
+      },
+      "caution": {
+        "bg": "#FFFBEB",
+        "text": "#92400E",
+        "border": "#F59E0B",
+        "indicator": "#D97706"
+      },
+      "danger": {
+        "bg": "#FEF2F2",
+        "text": "#991B1B",
+        "border": "#EF4444",
+        "indicator": "#DC2626"
+      }
+    },
+    "gradients": {
+      "sky_subtle": "bg-gradient-to-b from-slate-50 to-slate-100"
+    }
+  },
+  "layout": {
+    "grid_system": "Bento Grid Protocol - Mode B (High Density)",
+    "spacing": {
+      "container_padding": "p-6 md:p-8 lg:p-12",
+      "card_padding": "p-6",
+      "gap": "gap-4 md:gap-6"
+    },
+    "structure": {
+      "dashboard": "grid grid-cols-1 md:grid-cols-12 gap-6",
+      "sidebar": "hidden",
+      "main_content": "col-span-full"
+    }
+  },
+  "components": {
+    "cards": {
+      "style": "bg-white border border-slate-200 shadow-sm rounded-none",
+      "hover": "hover:border-slate-300 transition-colors duration-200"
+    },
+    "buttons": {
+      "primary": "bg-slate-900 text-white hover:bg-slate-800 rounded-sm font-medium px-6 py-2 uppercase tracking-wide text-sm",
+      "secondary": "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-sm font-medium px-6 py-2 uppercase tracking-wide text-sm",
+      "danger": "bg-red-600 text-white hover:bg-red-700 rounded-sm uppercase tracking-wide"
+    },
+    "inputs": {
+      "style": "bg-white border-slate-200 rounded-sm focus:ring-2 focus:ring-slate-900 focus:border-transparent font-body"
+    },
+    "badges": {
+      "style": "rounded-full px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide"
+    }
+  },
+  "visual_enhancers": {
+    "textures": {
+      "topographic": "Use a subtle SVG topographic map pattern (opacity 0.03) on the main background to give depth without noise."
+    },
+    "shadows": {
+      "elevation_1": "shadow-[0_1px_2px_0_rgba(0,0,0,0.05)]",
+      "elevation_2": "shadow-[0_4px_6px_-1px_rgba(0,0,0,0.1),0_2px_4px_-1px_rgba(0,0,0,0.06)]"
+    },
+    "borders": {
+      "technical": "1px solid #E2E8F0"
+    }
+  },
+  "icons": {
+    "library": "lucide-react",
+    "style": "stroke-width-1.5",
+    "usage": "Use thin, precise icons. Avoid filled icons unless for active states."
+  },
+  "motion": {
+    "transitions": "transition-all duration-200 ease-out",
+    "hover_lift": "hover:-translate-y-0.5",
+    "micro_interactions": "Active states should snap, not drift."
+  },
+  "accessibility": {
+    "contrast": "Ensure all text meets APCA standards. Use Slate-900 for main text.",
+    "focus_states": "Visible 2px ring offset-2 ring-slate-900",
+    "aria": "All charts and data grids must have aria-labels describing the trend or status."
+  },
+  "image_urls": {
+    "hero_background": "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?q=80&w=2070&auto=format&fit=crop",
+    "colorado_mountains": "https://images.unsplash.com/photo-1600209142309-c3b130bc4818?q=80&w=2070&auto=format&fit=crop",
+    "clouds_texture": "https://images.unsplash.com/photo-1534088568595-a066f410bcda?q=80&w=1951&auto=format&fit=crop"
+  },
+  "instructions_to_main_agent": [
+    "1. INSTALL FONTS: Add the Google Fonts link to public/index.html immediately.",
+    "2. CONFIGURE TAILWIND: Update tailwind.config.js to include the custom font families (Barlow Condensed, IBM Plex Sans, JetBrains Mono) and the custom color palette.",
+    "3. LAYOUT STRATEGY: Build the dashboard using the 'Bento Grid' approach. Do not use a standard sidebar layout. Use a top navigation bar with the Region Selector prominent.",
+    "4. DATA VISUALIZATION: For the 5-day forecast, create a custom Grid Component. Do not just list them. It should look like a flight schedule board.",
+    "5. SAFETY INDICATORS: The Green/Orange/Red status must be the most visible element on the screen. Use the 'safety_system' colors defined above.",
+    "6. COMPONENT OVERRIDES: Customize Shadcn components to remove rounded corners (use rounded-sm or rounded-none) to match the 'Technical/Swiss' aesthetic.",
+    "7. TESTING: Add data-testid to all interactive elements (e.g., region-selector, date-picker, forecast-card)."
+  ],
+  "UNIVERSAL_GUIDELINES_FOR_MAIN_AGENT": [
+    "Dark colors look good when used independently without gradients. DO NOT use dark colors as gradients",
+    "Don't make generic centered layouts, simplistic gradients, and uniform styling.",
+    "Create depth through layered design elements with z-index hierarchy",
+    "Use glass-morphism effects with backdrop filters (12-24px blur)",
+    "You MUST NOT apply universal transition. Eg: transition: all. This results in breaking transforms. Always add transitions for specific interactive elements like button, input excluding transforms",
+    "You MUST NOT center align the app container, ie do not add .App { text-align: center; } in the css file. This disrupts the human natural reading flow of text",
+    "Always use modern button styles like pill-shaped, or sharp button with interaction animations & color relevant to the app style",
+    "NEVER: use AI assistant Emoji characters like 🤖🧠💭💡🔮🎯📚🎭🎬🎪🎉🎊🎁🎀🎂🍰🎈🎨🎰💰💵💳🏦💎🪙💸🤑📊📈📉💹🔢🏆🥇 etc for icons.",
+    "Every interaction needs micro-animations - hover states, transitions, parallax effects, and entrance animations. Static = dead.",
+    "Use 2-3x more spacing than feels comfortable. Cramped designs look cheap.",
+    "Subtle grain textures, noise overlays, custom cursors, selection states, and loading animations: separates good from extraordinary.",
+    "Main agent relies on these image URLs. Missing categories (especially sponsor logos) = main agent will use placeholder text which is FORBIDDEN",
+    "Prioritize using pre-existing components from src/components/ui when applicable",
+    "Create new components that match the style and conventions of existing components when needed",
+    "Examine existing components to understand the project's component patterns before creating new ones",
+    "Components MUST use named exports (export const ComponentName = ...)",
+    "Pages MUST use default exports (export default function PageName() {...})",
+    "Use sonner for toasts. Sonner component are located in /app/src/components/ui/sonner.tsx"
+  ]
+}
