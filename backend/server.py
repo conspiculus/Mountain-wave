@@ -306,7 +306,6 @@ def generate_realistic_winds(day_offset: int, region_elevation: int, seed_value:
     base_wind = random.randint(8, 25) + (day_offset * 3)
     
     # Vary wind direction - sometimes westerly (mountain wave risk), sometimes not
-    # Use day offset to create variation across the forecast
     base_direction = random.choice([240, 250, 260, 270, 280, 290, 300, 320, 340, 360, 20, 40])
     
     for altitude in ALTITUDE_LEVELS:
@@ -330,12 +329,74 @@ def generate_realistic_winds(day_offset: int, region_elevation: int, seed_value:
     return winds
 
 
+def generate_station_winds(station_id: str, station_name: str, day_offset: int, region_elevation: int, seed_value: int) -> StationWinds:
+    """Generate winds for a specific station"""
+    # Use station_id hash to create unique but consistent data per station
+    station_seed = seed_value + hash(station_id) % 1000
+    winds = generate_realistic_winds(day_offset, region_elevation, station_seed)
+    return StationWinds(
+        station_id=station_id,
+        station_name=station_name,
+        winds=winds
+    )
+
+
+def average_winds(station_winds_list: List[StationWinds]) -> List[WindData]:
+    """Average winds from multiple stations"""
+    import math
+    
+    if not station_winds_list:
+        return []
+    
+    # Get all altitudes from first station
+    altitudes = [w.altitude_ft for w in station_winds_list[0].winds]
+    averaged_winds = []
+    
+    for alt in altitudes:
+        speeds = []
+        dirs_x = []  # For vector averaging direction
+        dirs_y = []
+        temps = []
+        
+        for sw in station_winds_list:
+            for w in sw.winds:
+                if w.altitude_ft == alt:
+                    speeds.append(w.wind_speed_kts)
+                    # Convert to radians for vector averaging
+                    rad = math.radians(w.wind_direction_deg)
+                    dirs_x.append(math.cos(rad))
+                    dirs_y.append(math.sin(rad))
+                    if w.temperature_c is not None:
+                        temps.append(w.temperature_c)
+        
+        avg_speed = int(sum(speeds) / len(speeds)) if speeds else 0
+        
+        # Vector average for direction
+        avg_x = sum(dirs_x) / len(dirs_x) if dirs_x else 0
+        avg_y = sum(dirs_y) / len(dirs_y) if dirs_y else 0
+        avg_dir = int(math.degrees(math.atan2(avg_y, avg_x))) % 360
+        if avg_dir <= 0:
+            avg_dir = 360
+        
+        avg_temp = int(sum(temps) / len(temps)) if temps else None
+        
+        averaged_winds.append(WindData(
+            altitude_ft=alt,
+            wind_speed_kts=avg_speed,
+            wind_direction_deg=avg_dir,
+            temperature_c=avg_temp
+        ))
+    
+    return averaged_winds
+
+
 def generate_forecast_for_region(region_id: str, region_data: dict) -> RegionForecast:
-    """Generate a 5-day forecast for a region"""
+    """Generate a 5-day forecast for a region with data from both stations"""
     import random
     
     today = datetime.now(timezone.utc)
     forecasts = []
+    stations = region_data["stations"]
     
     # Use region coordinates as seed for consistent data
     seed = int(region_data["lat"] * 100 + region_data["lon"] * 100 + today.day)
@@ -343,19 +404,26 @@ def generate_forecast_for_region(region_id: str, region_data: dict) -> RegionFor
     for day_offset in range(5):
         forecast_date = today + timedelta(days=day_offset)
         
-        # Generate winds for this day
-        winds = generate_realistic_winds(day_offset, region_data["elevation_ft"], seed + day_offset)
-        max_wind = max([w.wind_speed_kts for w in winds])
+        # Generate winds for each station
+        station_winds_list = []
+        for station in stations:
+            sw = generate_station_winds(
+                station["id"], 
+                station["name"], 
+                day_offset, 
+                region_data["elevation_ft"], 
+                seed + day_offset
+            )
+            station_winds_list.append(sw)
         
-        # Generate gust speed (typically 10-20 kts above sustained)
-        random.seed(seed + day_offset + 1000)
-        gust = max_wind + random.randint(5, 15) if max_wind > 15 else None
+        # Calculate averaged winds
+        avg_winds = average_winds(station_winds_list)
         
-        # Calculate safety status using mountain wave criteria
-        status, reason, mw_status = calculate_safety_status(winds, gust)
+        # Get interpolated average wind at 14,000ft
+        avg_speed_14k, avg_dir_14k = interpolate_wind_at_altitude(avg_winds, PEAK_ALTITUDE)
         
-        # Get interpolated wind at 14,000ft for display
-        speed_14k, dir_14k = interpolate_wind_at_altitude(winds, PEAK_ALTITUDE)
+        # Calculate safety status using averaged mountain wave criteria
+        status, reason, mw_status = calculate_safety_status(avg_winds, None)
         
         # Generate other conditions based on mountain wave risk
         random.seed(seed + day_offset + 2000)
@@ -368,16 +436,17 @@ def generate_forecast_for_region(region_id: str, region_data: dict) -> RegionFor
         elif status == "caution":
             turbulence = "Light-Moderate"
         else:
-            turbulence = "None" if max_wind < 15 else "Light"
+            turbulence = "None" if avg_speed_14k < 15 else "Light"
         
         forecasts.append(DayForecast(
             date=forecast_date.strftime("%Y-%m-%d"),
             day_name=forecast_date.strftime("%A"),
             status=status,
             status_reason=reason,
-            winds=winds,
-            max_wind_speed=max_wind,
-            max_gust_speed=gust,
+            avg_wind_speed=avg_speed_14k,
+            avg_wind_direction=avg_dir_14k,
+            winds=avg_winds,
+            station_winds=[sw.model_dump() for sw in station_winds_list],
             cloud_cover=random.choice(cloud_options[:3]) if status != "danger" else random.choice(cloud_options[2:]),
             visibility=random.choice(visibility_options[:3]) if status != "danger" else random.choice(visibility_options[2:]),
             turbulence=turbulence,
@@ -389,6 +458,7 @@ def generate_forecast_for_region(region_id: str, region_data: dict) -> RegionFor
         region_name=region_data["name"],
         region_description=region_data["description"],
         elevation_ft=region_data["elevation_ft"],
+        stations=region_data["stations"],
         forecasts=forecasts,
         last_updated=datetime.now(timezone.utc).isoformat()
     )
