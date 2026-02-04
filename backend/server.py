@@ -33,7 +33,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# Colorado Mountain Regions with coordinates
+# Colorado Mountain Regions with coordinates and stations
 COLORADO_REGIONS = {
     "front_range": {
         "name": "Front Range",
@@ -41,7 +41,10 @@ COLORADO_REGIONS = {
         "lat": 39.7392,
         "lon": -104.9903,
         "elevation_ft": 14000,
-        "stations": ["DEN", "COS"]
+        "stations": [
+            {"id": "DEN", "name": "Denver"},
+            {"id": "COS", "name": "Colorado Springs"}
+        ]
     },
     "central_mountains": {
         "name": "Central Mountains",
@@ -49,7 +52,10 @@ COLORADO_REGIONS = {
         "lat": 39.1911,
         "lon": -106.3176,
         "elevation_ft": 14433,
-        "stations": ["ASE", "EGE"]
+        "stations": [
+            {"id": "ASE", "name": "Aspen"},
+            {"id": "EGE", "name": "Eagle/Vail"}
+        ]
     },
     "san_juan": {
         "name": "San Juan Mountains",
@@ -57,15 +63,10 @@ COLORADO_REGIONS = {
         "lat": 37.8714,
         "lon": -107.8111,
         "elevation_ft": 14309,
-        "stations": ["TEX", "DRO"]
-    },
-    "sangre_de_cristo": {
-        "name": "Sangre de Cristo Range",
-        "description": "Southern Colorado - Great Sand Dunes area",
-        "lat": 37.5847,
-        "lon": -105.4886,
-        "elevation_ft": 14294,
-        "stations": ["ALS"]
+        "stations": [
+            {"id": "DRO", "name": "Durango"},
+            {"id": "GJT", "name": "Grand Junction"}
+        ]
     }
 }
 
