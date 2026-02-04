@@ -1,34 +1,179 @@
-.App-logo {
-    height: 40vmin;
-    pointer-events: none;
-}
+/* Alpine Day Theme - Mountain Flying Forecast */
 
-@media (prefers-reduced-motion: no-preference) {
-    .App-logo {
-        animation: App-logo-spin infinite 20s linear;
-    }
-}
-
-.App-header {
-    background-color: #0f0f10;
+/* Main container */
+.alpine-container {
     min-height: 100vh;
-    display: flex;
-    flex-direction: column;
+    background-color: #F8FAFC;
+}
+
+/* Header styles */
+.alpine-header {
+    background-color: #FFFFFF;
+    border-bottom: 1px solid #E2E8F0;
+    box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+}
+
+/* Forecast card base */
+.forecast-card {
+    background-color: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.forecast-card:hover {
+    border-color: #CBD5E1;
+    transform: translateY(-2px);
+}
+
+/* Status indicator pill */
+.status-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.25rem 0.75rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.status-pill-safe {
+    background-color: #ECFDF5;
+    color: #065F46;
+    border: 1px solid #10B981;
+}
+
+.status-pill-caution {
+    background-color: #FFFBEB;
+    color: #92400E;
+    border: 1px solid #F59E0B;
+}
+
+.status-pill-danger {
+    background-color: #FEF2F2;
+    color: #991B1B;
+    border: 1px solid #EF4444;
+}
+
+/* Wind direction indicator */
+.wind-arrow {
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: calc(10px + 2vmin);
-    color: white;
+    width: 24px;
+    height: 24px;
+    transition: transform 0.3s ease;
 }
 
-.App-link {
-    color: #61dafb;
+/* Data grid styling */
+.data-grid {
+    display: grid;
+    gap: 0;
+    border: 1px solid #E2E8F0;
 }
 
-@keyframes App-logo-spin {
-    from {
-        transform: rotate(0deg);
+.data-cell {
+    padding: 0.75rem;
+    border-bottom: 1px solid #E2E8F0;
+    border-right: 1px solid #E2E8F0;
+}
+
+.data-cell:last-child {
+    border-right: none;
+}
+
+/* Altitude level indicator */
+.altitude-badge {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: #475569;
+    background-color: #F1F5F9;
+    padding: 0.25rem 0.5rem;
+}
+
+/* Region selector styling */
+.region-button {
+    background-color: #FFFFFF;
+    border: 1px solid #E2E8F0;
+    color: #475569;
+    font-weight: 500;
+    padding: 0.5rem 1rem;
+    transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.region-button:hover {
+    background-color: #F8FAFC;
+    border-color: #CBD5E1;
+}
+
+.region-button.active {
+    background-color: #0F172A;
+    border-color: #0F172A;
+    color: #FFFFFF;
+}
+
+/* Loading skeleton */
+.skeleton {
+    background: linear-gradient(90deg, #F1F5F9 25%, #E2E8F0 50%, #F1F5F9 75%);
+    background-size: 200% 100%;
+    animation: skeleton-loading 1.5s infinite;
+}
+
+@keyframes skeleton-loading {
+    0% {
+        background-position: 200% 0;
     }
-    to {
-        transform: rotate(360deg);
+    100% {
+        background-position: -200% 0;
     }
+}
+
+/* Day column hover effect */
+.day-column {
+    transition: background-color 0.2s ease;
+}
+
+.day-column:hover {
+    background-color: #F8FAFC;
+}
+
+/* Bento grid layout */
+.bento-grid {
+    display: grid;
+    grid-template-columns: repeat(12, 1fr);
+    gap: 1.5rem;
+}
+
+@media (max-width: 768px) {
+    .bento-grid {
+        grid-template-columns: 1fr;
+        gap: 1rem;
+    }
+}
+
+/* Technical data label */
+.data-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.625rem;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: #64748B;
+}
+
+/* Data value display */
+.data-value {
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 500;
+    color: #0F172A;
+}
+
+/* Section heading */
+.section-heading {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-weight: 600;
+    font-size: 1.25rem;
+    text-transform: uppercase;
+    letter-spacing: 0.025em;
+    color: #475569;
 }
