@@ -95,14 +95,9 @@ function App() {
         <div key={day.date} data-testid={`forecast-card-${idx}`} className="bg-white border border-slate-200 overflow-hidden hover:border-slate-300 transition-colors duration-200">
           <div className={`h-2 ${style.bar}`}></div>
           <div className="p-5">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h3 className="font-heading font-semibold text-lg text-slate-900 uppercase">{isToday ? "Today" : day.day_name}</h3>
-                <p className="font-mono text-xs text-slate-500">{day.date}</p>
-              </div>
-              <span className={`inline-flex items-center px-3 py-1 text-xs font-semibold uppercase tracking-wider border ${style.badge}`}>
-                {style.label}
-              </span>
+            <div className="mb-4">
+              <h3 className="font-heading font-semibold text-lg text-slate-900 uppercase">{isToday ? "Today" : day.day_name}</h3>
+              <p className="font-mono text-xs text-slate-500">{day.date}</p>
             </div>
 
             <div className={`p-3 mb-4 border ${style.box}`}>
