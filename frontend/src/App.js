@@ -98,9 +98,9 @@ function App() {
       </main>
       <footer className="p-4">
         <div className="bg-white border p-3 flex gap-4 text-sm mb-4">
-          <span className="flex items-center gap-1"><span className="w-3 h-3 bg-emerald-500"></span> GO</span>
+          <span className="flex items-center gap-1"><span className="w-3 h-3 bg-emerald-500"></span> LOW RISK</span>
           <span className="flex items-center gap-1"><span className="w-3 h-3 bg-amber-500"></span> CAUTION</span>
-          <span className="flex items-center gap-1"><span className="w-3 h-3 bg-red-500"></span> NO-GO</span>
+          <span className="flex items-center gap-1"><span className="w-3 h-3 bg-red-500"></span> HIGH RISK</span>
           <span className="text-slate-400 ml-4">Risk: Westerly winds &gt;25kt at 14,000ft</span>
         </div>
         <pre className="bg-slate-800 text-white p-3 text-xs">{d1.raw_data}</pre>
