@@ -116,7 +116,7 @@ function Region(props) {
   var st = fc.status;
   var bc = st === "safe" ? "bg-emerald-500" : st === "danger" ? "bg-red-500" : "bg-amber-500";
   var bb = st === "safe" ? "bg-emerald-50 border-emerald-300" : st === "danger" ? "bg-red-50 border-red-300" : "bg-amber-50 border-amber-300";
-  var lb = st === "safe" ? "GO" : st === "danger" ? "NO-GO" : "CAUTION";
+  var lb = st === "safe" ? "LOW RISK" : st === "danger" ? "HIGH RISK" : "CAUTION";
   
   var ww = s === "avg" ? fc.winds : null;
   if (!ww) {
