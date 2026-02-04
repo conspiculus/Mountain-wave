@@ -72,12 +72,18 @@ COLORADO_REGIONS = {
 # Altitude levels for winds aloft (in feet)
 ALTITUDE_LEVELS = [9000, 12000, 15000, 18000]
 
-# Safety thresholds for mountain flying
-WIND_THRESHOLDS = {
-    "safe": {"max_speed": 25, "max_gust": 35},
-    "caution": {"max_speed": 35, "max_gust": 45},
-    "danger": {"max_speed": 999, "max_gust": 999}
-}
+# Mountain Wave Safety Parameters
+# Mountain wave forms when wind at peak height (~14,000ft) is >25kts from the west
+PEAK_ALTITUDE = 14000  # feet - typical Colorado peak height for interpolation
+WEST_HEADING = 270  # degrees - true west
+
+# Wind speed thresholds at 14,000ft
+MW_SPEED_THRESHOLD = 25  # kts - mountain wave formation threshold
+MW_SPEED_TOLERANCE = 5   # kts - tolerance for caution zone (25 ± 5 = 20-30 kts)
+
+# Direction thresholds (degrees from west)
+MW_DIR_CAUTION = 30   # within 30° of west = caution zone
+MW_DIR_DANGER = 15    # within 15° of west = danger zone
 
 
 # Pydantic Models
