@@ -607,35 +607,37 @@ def generate_forecast_for_region(region_id: str, region_data: dict) -> RegionFor
     )
 
 
-def create_winds_from_live_data(live_data: Dict, station_id: str) -> List[WindData]:
+def create_winds_from_live_data(station_data: Dict, station_id: str) -> tuple:
     """Create WindData list from parsed live FB winds data"""
     winds = []
-    station_data = live_data.get(station_id, {})
+    winds_dict = station_data.get("winds", {})
+    raw_line = station_data.get("raw_line", "")
     
     for altitude in ALTITUDE_LEVELS:
-        wind_info = station_data.get(altitude)
+        wind_info = winds_dict.get(altitude)
         if wind_info:
             winds.append(WindData(
                 altitude_ft=altitude,
                 wind_speed_kts=wind_info.get("speed", 0),
                 wind_direction_deg=wind_info.get("direction", 0),
-                temperature_c=wind_info.get("temp")
+                temperature_c=wind_info.get("temp"),
+                raw=wind_info.get("raw")
             ))
         else:
-            # Fallback for missing altitude
+            # Missing altitude data
             winds.append(WindData(
                 altitude_ft=altitude,
                 wind_speed_kts=0,
                 wind_direction_deg=0,
-                temperature_c=None
+                temperature_c=None,
+                raw="N/A"
             ))
     
-    return winds
+    return winds, raw_line
 
 
-async def generate_forecast_with_live_data(region_id: str, region_data: dict) -> RegionForecast:
-    """Generate forecast using LIVE data from Aviation Weather Center"""
-    import random
+async def generate_today_forecast(region_id: str, region_data: dict) -> RegionForecast:
+    """Generate TODAY's forecast using LIVE 6hr data from Aviation Weather Center"""
     
     today = datetime.now(timezone.utc)
     stations = region_data["stations"]
@@ -643,103 +645,75 @@ async def generate_forecast_with_live_data(region_id: str, region_data: dict) ->
     # Get list of FB stations to fetch
     fb_stations = list(set([s.get("fb_station", s["id"]) for s in stations]))
     
-    # Fetch live winds aloft data
-    live_winds_data = await fetch_winds_aloft_data(fb_stations)
+    # Fetch live 6hr winds aloft data
+    live_data = await fetch_winds_aloft_6hr(fb_stations)
     
-    # Check if we got any live data
-    has_live_data = any(live_winds_data.get(period, {}) for period in ["06", "12", "24"])
+    raw_text = live_data.get("raw_text", "No data received")
+    data_time = live_data.get("data_time", "Unknown")
+    valid_time = live_data.get("valid_time", "Unknown")
+    use_time = live_data.get("use_time", "Unknown")
+    stations_data = live_data.get("stations", {})
     
-    if not has_live_data:
-        logger.warning(f"No live data available for {region_id}, falling back to simulated data")
-        return generate_forecast_for_region(region_id, region_data)
-    
-    logger.info(f"Using live winds aloft data for {region_id}")
-    
-    forecasts = []
-    
-    # Map forecast periods to day offsets
-    # 06h = today, 12h = today+0.5, 24h = tomorrow
-    # We'll extrapolate for days 2-4
-    period_to_day = {"06": 0, "12": 0, "24": 1}
-    
-    seed = int(region_data["lat"] * 100 + region_data["lon"] * 100 + today.day)
-    
-    for day_offset in range(5):
-        forecast_date = today + timedelta(days=day_offset)
+    # Build station winds from live data
+    station_winds_list = []
+    for station in stations:
+        fb_station = station.get("fb_station", station["id"])
         
-        # Determine which forecast period to use
-        if day_offset == 0:
-            period = "06"
-        elif day_offset == 1:
-            period = "24"
-        else:
-            # For days 2-4, use 24h data with some variation
-            period = "24"
-        
-        period_data = live_winds_data.get(period, {})
-        
-        # Build station winds from live data
-        station_winds_list = []
-        for station in stations:
-            fb_station = station.get("fb_station", station["id"])
-            
-            if fb_station in period_data and period_data[fb_station]:
-                # Use live data
-                winds = create_winds_from_live_data(period_data, fb_station)
-                
-                # For future days, add some variation
-                if day_offset > 1:
-                    random.seed(seed + day_offset + hash(fb_station))
-                    for w in winds:
-                        variation = random.randint(-5, 5)
-                        w.wind_speed_kts = max(0, w.wind_speed_kts + variation * day_offset)
-                        dir_var = random.randint(-10, 10)
-                        w.wind_direction_deg = (w.wind_direction_deg + dir_var) % 360 or 360
-            else:
-                # Fallback to simulated if station not in live data
-                winds = generate_realistic_winds(day_offset, region_data["elevation_ft"], seed + day_offset + hash(fb_station))
-            
+        if fb_station in stations_data:
+            winds, raw_line = create_winds_from_live_data(stations_data[fb_station], fb_station)
             station_winds_list.append(StationWinds(
                 station_id=station["id"],
                 station_name=station["name"],
-                winds=winds
+                winds=winds,
+                raw_line=raw_line
             ))
-        
-        # Calculate averaged winds
-        avg_winds = average_winds(station_winds_list)
-        
-        # Get interpolated average wind at 14,000ft
-        avg_speed_14k, avg_dir_14k = interpolate_wind_at_altitude(avg_winds, PEAK_ALTITUDE)
-        
-        # Calculate safety status
-        status, reason, mw_status = calculate_safety_status(avg_winds, None)
-        
-        # Generate other conditions
-        random.seed(seed + day_offset + 2000)
-        cloud_options = ["Clear", "Few clouds", "Scattered", "Broken", "Overcast"]
-        visibility_options = ["Unlimited", ">10SM", "5-10SM", "3-5SM", "1-3SM"]
-        
-        if status == "danger":
-            turbulence = "Moderate-Severe"
-        elif status == "caution":
-            turbulence = "Light-Moderate"
         else:
-            turbulence = "None" if avg_speed_14k < 15 else "Light"
-        
-        forecasts.append(DayForecast(
-            date=forecast_date.strftime("%Y-%m-%d"),
-            day_name=forecast_date.strftime("%A"),
-            status=status,
-            status_reason=reason,
-            avg_wind_speed=avg_speed_14k,
-            avg_wind_direction=avg_dir_14k,
-            winds=avg_winds,
-            station_winds=[sw.model_dump() for sw in station_winds_list],
-            cloud_cover=random.choice(cloud_options[:3]) if status != "danger" else random.choice(cloud_options[2:]),
-            visibility=random.choice(visibility_options[:3]) if status != "danger" else random.choice(visibility_options[2:]),
-            turbulence=turbulence,
-            mountain_wave=mw_status
-        ))
+            # No data for this station
+            station_winds_list.append(StationWinds(
+                station_id=station["id"],
+                station_name=station["name"],
+                winds=[WindData(altitude_ft=alt, wind_speed_kts=0, wind_direction_deg=0, temperature_c=None, raw="NO DATA") for alt in ALTITUDE_LEVELS],
+                raw_line="Station not found in FB winds"
+            ))
+    
+    # Calculate averaged winds
+    avg_winds = average_winds(station_winds_list)
+    
+    # Get interpolated average wind at 14,000ft
+    avg_speed_14k, avg_dir_14k = interpolate_wind_at_altitude(avg_winds, PEAK_ALTITUDE)
+    
+    # Calculate safety status
+    status, reason, mw_status = calculate_safety_status(avg_winds, None)
+    
+    # Build raw data summary for verification
+    raw_summary_lines = [
+        f"DATA BASED ON {data_time}",
+        f"VALID {valid_time} FOR USE {use_time}",
+        "",
+        "FT       9000   12000   18000",
+    ]
+    for station in stations:
+        fb_station = station.get("fb_station", station["id"])
+        if fb_station in stations_data:
+            sd = stations_data[fb_station]
+            rw = sd.get("raw_winds", {})
+            raw_summary_lines.append(f"{fb_station}      {rw.get(9000, 'N/A'):8} {rw.get(12000, 'N/A'):8} {rw.get(18000, 'N/A'):8}")
+    
+    raw_summary = "\n".join(raw_summary_lines)
+    
+    forecast = TodayForecast(
+        date=today.strftime("%Y-%m-%d"),
+        valid_time=valid_time,
+        data_time=data_time,
+        use_time=use_time,
+        status=status,
+        status_reason=reason,
+        avg_wind_speed=avg_speed_14k,
+        avg_wind_direction=avg_dir_14k,
+        winds=avg_winds,
+        station_winds=[sw.model_dump() for sw in station_winds_list],
+        mountain_wave=mw_status
+    )
     
     return RegionForecast(
         region_id=region_id,
@@ -747,7 +721,10 @@ async def generate_forecast_with_live_data(region_id: str, region_data: dict) ->
         region_description=region_data["description"],
         elevation_ft=region_data["elevation_ft"],
         stations=region_data["stations"],
-        forecasts=forecasts,
+        forecast=forecast,
+        raw_data=raw_summary,
+        last_updated=datetime.now(timezone.utc).isoformat()
+    )
         last_updated=datetime.now(timezone.utc).isoformat()
     )
 
