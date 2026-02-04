@@ -95,14 +95,21 @@ class WindData(BaseModel):
     temperature_c: Optional[int] = None
 
 
+class StationWinds(BaseModel):
+    station_id: str
+    station_name: str
+    winds: List[WindData]
+
+
 class DayForecast(BaseModel):
     date: str
     day_name: str
     status: str  # "safe", "caution", "danger"
     status_reason: str
-    winds: List[WindData]
-    max_wind_speed: int
-    max_gust_speed: Optional[int] = None
+    avg_wind_speed: int  # Averaged from both stations at 14,000ft
+    avg_wind_direction: int  # Averaged direction
+    winds: List[WindData]  # Averaged winds for display
+    station_winds: List[StationWinds]  # Individual station data
     cloud_cover: Optional[str] = None
     visibility: Optional[str] = None
     turbulence: Optional[str] = None
@@ -114,6 +121,7 @@ class RegionForecast(BaseModel):
     region_name: str
     region_description: str
     elevation_ft: int
+    stations: List[Dict[str, str]]
     forecasts: List[DayForecast]
     last_updated: str
 
