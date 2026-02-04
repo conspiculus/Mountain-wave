@@ -245,51 +245,178 @@ def calculate_safety_status(winds: List[WindData], max_gust: Optional[int] = Non
     return status, reason, mw_status
 
 
-async def fetch_winds_aloft_data(lat: float, lon: float, stations: List[str]) -> Dict[str, Any]:
+async def fetch_winds_aloft_data(stations: List[str]) -> Dict[str, Any]:
     """Fetch winds aloft data from Aviation Weather Center"""
     winds_data = {}
     
-    async with httpx.AsyncClient(timeout=30.0) as client:
+    # FB Winds forecast periods: 06, 12, 24 hours
+    # We'll fetch multiple periods for a 5-day outlook
+    forecast_periods = ["06", "12", "24"]
+    
+    async with httpx.AsyncClient(timeout=30.0) as http_client:
         try:
-            # Try to fetch from Aviation Weather Center API
-            url = "https://aviationweather.gov/api/data/windstemp"
-            params = {
-                "format": "json",
-                "region": "all",
-                "level": "low"
-            }
+            url = "https://aviationweather.gov/api/data/windtemp"
+            headers = {"User-Agent": "ColoradoMountainForecast/1.0"}
             
-            response = await client.get(url, params=params)
-            if response.status_code == 200:
-                data = response.json()
-                # Parse the winds aloft data
-                for station in stations:
-                    if station in str(data):
-                        winds_data[station] = data
-                        break
+            for fcst_period in forecast_periods:
+                params = {
+                    "region": "all",
+                    "level": "low",
+                    "fcst": fcst_period
+                }
+                
+                response = await http_client.get(url, params=params, headers=headers)
+                if response.status_code == 200:
+                    raw_text = response.text
+                    parsed = parse_winds_aloft_text(raw_text, stations)
+                    winds_data[fcst_period] = parsed
+                    logger.info(f"Fetched winds aloft for period {fcst_period}h: {len(parsed)} stations")
+                else:
+                    logger.warning(f"Winds aloft API returned status {response.status_code}")
+                    
         except Exception as e:
             logger.warning(f"Aviation Weather API error: {e}")
     
     return winds_data
 
 
+def parse_winds_aloft_text(raw_text: str, target_stations: List[str]) -> Dict[str, Dict]:
+    """
+    Parse FB Winds text format.
+    Format: STATION 3000 6000 9000 12000 18000 24000 30000 34000 39000
+    Wind format: DDSS or DDSS+TT or DDSS-TT
+    DD = direction (tens of degrees), SS = speed (knots)
+    Light/variable = 9900, Calm = 0000
+    Speeds >99kts: add 50 to direction, subtract 100 from speed shown
+    """
+    parsed_data = {}
+    
+    lines = raw_text.strip().split('\n')
+    
+    # Standard altitude columns in FB winds
+    altitude_map = {
+        0: 3000,
+        1: 6000, 
+        2: 9000,
+        3: 12000,
+        4: 18000,
+        5: 24000,
+        6: 30000,
+        7: 34000,
+        8: 39000
+    }
+    
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith('FT') or line.startswith('000') or line.startswith('FB') or line.startswith('DATA') or line.startswith('VALID'):
+            continue
+            
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+            
+        station_id = parts[0]
+        if station_id not in target_stations:
+            continue
+            
+        winds = {}
+        wind_parts = parts[1:]
+        
+        for idx, wind_str in enumerate(wind_parts):
+            if idx >= len(altitude_map):
+                break
+                
+            altitude = altitude_map[idx]
+            
+            # Skip if we don't need this altitude
+            if altitude not in ALTITUDE_LEVELS:
+                continue
+                
+            wind_info = decode_wind_temp(wind_str, altitude)
+            if wind_info:
+                winds[altitude] = wind_info
+        
+        if winds:
+            parsed_data[station_id] = winds
+            
+    return parsed_data
+
+
+def decode_wind_temp(wind_str: str, altitude: int) -> Optional[Dict]:
+    """
+    Decode a single wind/temp string from FB winds format.
+    Examples: 3418-04, 9900+07, 0158-28, 017943
+    """
+    if not wind_str or wind_str == '':
+        return None
+        
+    try:
+        # Handle light/variable winds
+        if wind_str.startswith('9900'):
+            direction = 0  # Variable
+            speed = 0
+            temp = None
+            if len(wind_str) > 4:
+                temp_str = wind_str[4:]
+                if temp_str.startswith('+'):
+                    temp = int(temp_str[1:])
+                elif temp_str.startswith('-'):
+                    temp = -int(temp_str[1:])
+            return {"direction": direction, "speed": speed, "temp": temp, "variable": True}
+        
+        # Standard format: DDSS or DDSSTT or DDSS+TT or DDSS-TT
+        if len(wind_str) < 4:
+            return None
+            
+        dir_tens = int(wind_str[0:2])
+        speed = int(wind_str[2:4])
+        
+        # Handle speeds > 99 knots (direction += 50, speed += 100)
+        if dir_tens >= 51:
+            dir_tens -= 50
+            speed += 100
+            
+        direction = dir_tens * 10
+        if direction == 0 and speed > 0:
+            direction = 360
+            
+        # Parse temperature
+        temp = None
+        if len(wind_str) > 4:
+            temp_str = wind_str[4:]
+            if temp_str.startswith('+'):
+                temp = int(temp_str[1:])
+            elif temp_str.startswith('-'):
+                temp = -int(temp_str[1:])
+            elif len(temp_str) >= 2:
+                # Format like 017943 = 01 dir, 79 speed+100, -43 temp
+                # Or high altitude format with temp embedded
+                temp = -int(temp_str[:2]) if len(temp_str) >= 2 else None
+                
+        return {"direction": direction, "speed": speed, "temp": temp, "variable": False}
+        
+    except (ValueError, IndexError) as e:
+        logger.debug(f"Could not decode wind string '{wind_str}': {e}")
+        return None
+
+
 async def fetch_gfs_forecast(lat: float, lon: float) -> Dict[str, Any]:
     """Fetch GFS model forecast data from NCEP"""
     forecast_data = {}
     
-    async with httpx.AsyncClient(timeout=30.0) as client:
+    async with httpx.AsyncClient(timeout=30.0) as http_client:
         try:
             # NOAA National Digital Forecast Database API
             url = f"https://api.weather.gov/points/{lat},{lon}"
             headers = {"User-Agent": "MountainFlyingForecast/1.0"}
             
-            response = await client.get(url, headers=headers)
+            response = await http_client.get(url, headers=headers)
             if response.status_code == 200:
                 data = response.json()
                 # Get forecast URL
                 forecast_url = data.get("properties", {}).get("forecast", "")
                 if forecast_url:
-                    forecast_response = await client.get(forecast_url, headers=headers)
+                    forecast_response = await http_client.get(forecast_url, headers=headers)
                     if forecast_response.status_code == 200:
                         forecast_data = forecast_response.json()
         except Exception as e:
