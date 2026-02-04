@@ -10,6 +10,18 @@ A web app that pulls in winds aloft and other weather data from NCEP and creates
 - Format: 5-day forecast with color-coded safety ratings (Green/Orange/Red)
 - Theme: Light colors
 
+## Mountain Wave Safety Parameters (Refined Feb 4, 2026)
+Mountain wave turbulence forms when wind at peak height (~14,000ft) is >25kts from the west.
+
+**Calculation Method:**
+- Interpolate wind speed/direction at 14,000ft from 12,000ft and 15,000ft data
+- Measure direction deviation from west (270°)
+
+**Status Thresholds:**
+- **GREEN (GO)**: Winds <25kts at 14,000ft OR winds from north/south (>30° from west)
+- **AMBER (CAUTION)**: Winds 20-30kts at 14,000ft AND from near west (within 30° of 270°)
+- **RED (NO-GO)**: Winds >30kts at 14,000ft AND from west (within 15° of 270°)
+
 ## Architecture
 - **Backend**: FastAPI with async endpoints
 - **Frontend**: React with Tailwind CSS + Shadcn UI
@@ -25,17 +37,26 @@ A web app that pulls in winds aloft and other weather data from NCEP and creates
 - [x] 5-day weather forecast display
 - [x] Color-coded GO/CAUTION/NO-GO indicators
 - [x] Winds aloft at 4 altitude levels
+- [x] Wind interpolation at 14,000ft for mountain wave assessment
+- [x] Direction-aware safety calculation (westerly vs non-westerly)
 - [x] Multiple Colorado region support
 - [x] Region selection dropdown
 - [x] Refresh functionality
 
-## What's Been Implemented (Feb 4, 2026)
+## What's Been Implemented
+
+### Feb 4, 2026 - Initial MVP
 - Backend API with 4 endpoints: /regions, /forecast/{region_id}, /forecast, /thresholds
 - 4 Colorado regions: Front Range, Central Mountains, San Juan, Sangre de Cristo
-- Safety thresholds: Safe <25kts, Caution 25-35kts, Danger >35kts
-- Complete forecast data: wind speed/direction, temperature, cloud cover, visibility, turbulence, mountain wave
 - Swiss-inspired "Alpine Day" UI theme with technical monospace fonts
 - Responsive 5-day forecast grid layout
+
+### Feb 4, 2026 - Mountain Wave Refinement
+- Implemented wind interpolation at 14,000ft
+- Added direction-aware safety calculation (westerly winds = risk)
+- Updated thresholds: <25kts OR non-west = GO, 20-30kts from west = CAUTION, >30kts from west = NO-GO
+- Mountain wave status messages in forecast cards
+- Updated legend and footer with new criteria
 
 ## Tech Stack
 - FastAPI 0.110.1
