@@ -1,7 +1,11 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import axios from "axios";
 
 var API = process.env.REACT_APP_BACKEND_URL + "/api";
+
+// FB winds are issued ~4x daily: 00Z, 06Z, 12Z, 18Z
+// Check every 5 minutes for new data
+var POLL_INTERVAL = 5 * 60 * 1000; // 5 minutes
 
 function App() {
   var [d1, setD1] = useState(null);
@@ -10,16 +14,49 @@ function App() {
   var [s1, setS1] = useState("avg");
   var [s2, setS2] = useState("avg");
   var [s3, setS3] = useState("avg");
+  var [lastUpdate, setLastUpdate] = useState(null);
+  var [nextCheck, setNextCheck] = useState(null);
+  var currentValidTime = useRef(null);
+
+  function fetchAll() {
+    Promise.all([
+      axios.get(API + "/forecast/front_range"),
+      axios.get(API + "/forecast/central_mountains"),
+      axios.get(API + "/forecast/san_juan")
+    ]).then(function(r) {
+      var newValidTime = r[0].data.forecast.valid_time;
+      
+      // Check if data actually changed
+      if (currentValidTime.current && currentValidTime.current !== newValidTime) {
+        console.log("New forecast data available:", newValidTime);
+      }
+      
+      currentValidTime.current = newValidTime;
+      setD1(r[0].data);
+      setD2(r[1].data);
+      setD3(r[2].data);
+      setLastUpdate(new Date());
+      setNextCheck(new Date(Date.now() + POLL_INTERVAL));
+    });
+  }
 
   useEffect(function() {
-    axios.get(API + "/forecast/front_range").then(function(r) { setD1(r.data); });
-    axios.get(API + "/forecast/central_mountains").then(function(r) { setD2(r.data); });
-    axios.get(API + "/forecast/san_juan").then(function(r) { setD3(r.data); });
+    fetchAll();
+    
+    // Set up polling interval
+    var interval = setInterval(function() {
+      console.log("Checking for new forecast data...");
+      fetchAll();
+    }, POLL_INTERVAL);
+    
+    return function() { clearInterval(interval); };
   }, []);
 
   if (!d1 || !d2 || !d3) return <div className="p-8">Loading...</div>;
 
   var f = d1.forecast;
+  
+  // Convert Zulu to Mountain time
   var vh = parseInt((f.valid_time || "").substring(2, 4), 10) || 0;
   var m = new Date().getMonth();
   var dst = m >= 2 && m <= 10;
@@ -27,11 +64,32 @@ function App() {
   if (lh < 0) lh += 24;
   var lt = (lh % 12 || 12) + ":00 " + (lh >= 12 ? "PM" : "AM") + " " + (dst ? "MDT" : "MST");
 
+  // Calculate next forecast time (FB winds issued ~00Z, 06Z, 12Z, 18Z)
+  var dataHour = parseInt((f.data_time || "").substring(2, 4), 10) || 0;
+  var nextFcstHour = (Math.floor(dataHour / 6) + 1) * 6;
+  if (nextFcstHour >= 24) nextFcstHour = 0;
+  var nextFcstLocal = nextFcstHour - (dst ? 6 : 7);
+  if (nextFcstLocal < 0) nextFcstLocal += 24;
+  var nextFcstStr = (nextFcstLocal % 12 || 12) + ":00 " + (nextFcstLocal >= 12 ? "PM" : "AM");
+
+  // Format last update time
+  var lastUpdateStr = lastUpdate ? lastUpdate.toLocaleTimeString() : "";
+
   return (
     <div className="min-h-screen bg-slate-100">
       <header className="bg-white border-b p-4">
-        <h1 className="font-bold text-xl uppercase">Colorado Mountain Flying</h1>
-        <p className="text-sm text-slate-500">{f.date} • Valid {lt} ({f.valid_time})</p>
+        <div className="flex justify-between items-start">
+          <div>
+            <h1 className="font-bold text-xl uppercase">Colorado Mountain Flying</h1>
+            <p className="text-sm text-slate-500">{f.date} • Valid {lt} ({f.valid_time})</p>
+          </div>
+          <div className="text-right text-xs text-slate-500">
+            <p>Auto-refresh: ON (every 5 min)</p>
+            <p>Last check: {lastUpdateStr}</p>
+            <p>Next forecast ~{nextFcstStr} {dst ? "MDT" : "MST"}</p>
+            <button onClick={fetchAll} className="mt-1 px-3 py-1 bg-slate-200 hover:bg-slate-300 text-slate-700">Refresh Now</button>
+          </div>
+        </div>
       </header>
       <main className="p-4 grid md:grid-cols-3 gap-4">
         <Region d={d1} s={s1} setS={setS1} />
@@ -43,6 +101,7 @@ function App() {
           <span className="flex items-center gap-1"><span className="w-3 h-3 bg-emerald-500"></span> GO</span>
           <span className="flex items-center gap-1"><span className="w-3 h-3 bg-amber-500"></span> CAUTION</span>
           <span className="flex items-center gap-1"><span className="w-3 h-3 bg-red-500"></span> NO-GO</span>
+          <span className="text-slate-400 ml-4">Risk: Westerly winds &gt;25kt at 14,000ft</span>
         </div>
         <pre className="bg-slate-800 text-white p-3 text-xs">{d1.raw_data}</pre>
       </footer>
@@ -58,6 +117,7 @@ function Region(props) {
   var bc = st === "safe" ? "bg-emerald-500" : st === "danger" ? "bg-red-500" : "bg-amber-500";
   var bb = st === "safe" ? "bg-emerald-50 border-emerald-300" : st === "danger" ? "bg-red-50 border-red-300" : "bg-amber-50 border-amber-300";
   var lb = st === "safe" ? "GO" : st === "danger" ? "NO-GO" : "CAUTION";
+  
   var ww = s === "avg" ? fc.winds : null;
   if (!ww) {
     for (var i = 0; i < fc.station_winds.length; i++) {
