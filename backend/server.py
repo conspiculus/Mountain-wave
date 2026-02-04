@@ -276,80 +276,88 @@ async def fetch_winds_aloft_6hr(stations: List[str]) -> Dict[str, Any]:
 
 def parse_winds_aloft_text(raw_text: str, target_stations: List[str]) -> Dict[str, Dict]:
     """
-    Parse FB Winds text format using FIXED-WIDTH columns.
+    Parse FB Winds text format.
     
-    The FB winds format uses fixed column positions:
-    FT  3000    6000    9000   12000   18000   24000  30000  34000  39000
-    Columns start at approximately:
-    Station: 0-3
-    3000: 4-11
-    6000: 12-19
-    9000: 20-27
-    12000: 28-35
-    18000: 36-43
-    24000: 44-51
-    30000: 52-58
-    34000: 59-65
-    39000: 66-72
+    FB winds format: Station data may skip lower altitudes for high-elevation stations.
+    The altitudes in order are: 3000, 6000, 9000, 12000, 18000, 24000, 30000, 34000, 39000
+    
+    For DEN (5430ft elevation): skips 3000, starts at 6000
+    For stations above 3000ft: may skip 3000
+    
+    We need to figure out which altitude each data column represents.
     """
     parsed_data = {}
     
     lines = raw_text.strip().split('\n')
     
-    # Column positions (start, end) for each altitude
-    # Based on the fixed-width format of FB winds
-    col_positions = {
-        3000: (4, 12),
-        6000: (12, 20),
-        9000: (20, 28),
-        12000: (28, 36),
-        18000: (36, 44),
-        24000: (44, 52),
-        30000: (52, 59),
-        34000: (59, 66),
-        39000: (66, 73)
+    # All possible altitudes in FB winds (in order)
+    ALL_ALTITUDES = [3000, 6000, 9000, 12000, 18000, 24000, 30000, 34000, 39000]
+    
+    # Station elevations (approximate) to determine which altitudes to skip
+    STATION_ELEVATIONS = {
+        'DEN': 5430,  # Denver - skip 3000
+        'PUB': 4720,  # Pueblo - skip 3000
+        'GJT': 4858,  # Grand Junction - skip 3000
+        'ALS': 7539,  # Alamosa - skip 3000, 6000
+        'COS': 6184,  # Colorado Springs - skip 3000, 6000
     }
     
     for line in lines:
-        original_line = line
+        original_line = line.strip()
         
         # Skip header lines
-        if not line.strip():
+        if not original_line:
             continue
-        if line.strip().startswith(('FT', '000', 'FB', 'DATA', 'VALID', 'TEMPS')):
+        if original_line.startswith(('FT', '000', 'FB', 'DATA', 'VALID', 'TEMPS')):
             continue
         
-        # Get station ID (first 3 characters)
-        parts = line.split()
-        if not parts:
+        parts = original_line.split()
+        if len(parts) < 2:
             continue
+        
         station_id = parts[0]
         
         if station_id not in target_stations:
             continue
         
+        wind_values = parts[1:]  # All the wind data values
+        
+        # Determine starting altitude based on station elevation
+        station_elev = STATION_ELEVATIONS.get(station_id, 0)
+        
+        # Skip altitudes below station elevation + buffer
+        skip_count = 0
+        for alt in ALL_ALTITUDES:
+            if alt < station_elev + 1500:  # Need ~1500ft AGL minimum
+                skip_count += 1
+            else:
+                break
+        
+        # Map wind values to altitudes
+        available_altitudes = ALL_ALTITUDES[skip_count:]
+        
         winds = {}
         raw_winds = {}
         
-        # Extract wind data from fixed-width columns
-        for altitude, (start, end) in col_positions.items():
-            if len(line) > start:
-                wind_str = line[start:end].strip()
-                raw_winds[altitude] = wind_str if wind_str else "N/A"
-                
-                # Only process altitudes we care about
-                if altitude not in ALTITUDE_LEVELS:
-                    continue
-                
-                if wind_str:
-                    wind_info = decode_wind_temp(wind_str, altitude)
-                    if wind_info:
-                        winds[altitude] = wind_info
+        for idx, wind_str in enumerate(wind_values):
+            if idx >= len(available_altitudes):
+                break
+            
+            altitude = available_altitudes[idx]
+            raw_winds[altitude] = wind_str
+            
+            # Only process altitudes we care about
+            if altitude not in ALTITUDE_LEVELS:
+                continue
+            
+            wind_info = decode_wind_temp(wind_str, altitude)
+            if wind_info:
+                winds[altitude] = wind_info
         
         if winds:
             parsed_data[station_id] = {
                 "winds": winds,
-                "raw_line": original_line.strip(),
+                "raw_line": original_line,
                 "raw_winds": raw_winds
             }
             
