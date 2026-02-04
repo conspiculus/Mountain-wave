@@ -685,11 +685,12 @@ async def generate_today_forecast(region_id: str, region_data: dict) -> RegionFo
     today = datetime.now(timezone.utc)
     stations = region_data["stations"]
     
-    # Get list of FB stations to fetch
+    # Get list of FB stations to fetch - include ALL stations used across regions
+    ALL_FB_STATIONS = ["DEN", "PUB", "GJT", "ALS"]
     fb_stations = list(set([s.get("fb_station", s["id"]) for s in stations]))
     
-    # Fetch live 6hr winds aloft data
-    live_data = await fetch_winds_aloft_6hr(fb_stations)
+    # Fetch live 6hr winds aloft data for ALL stations
+    live_data = await fetch_winds_aloft_6hr(ALL_FB_STATIONS)
     
     raw_text = live_data.get("raw_text", "No data received")
     data_time = live_data.get("data_time", "Unknown")
