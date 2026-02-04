@@ -766,21 +766,6 @@ async def get_region_forecast(region_id: str):
     return forecast.model_dump()
 
 
-@api_router.get("/forecast")
-async def get_all_forecasts():
-    """Get 5-day forecast for all regions using LIVE data"""
-    forecasts = {}
-    
-    for region_id, region_data in COLORADO_REGIONS.items():
-        forecast = await generate_forecast_with_live_data(region_id, region_data)
-        forecasts[region_id] = forecast.model_dump()
-    
-    return ForecastResponse(
-        regions=forecasts,
-        generated_at=datetime.now(timezone.utc).isoformat()
-    ).model_dump()
-
-
 @api_router.get("/thresholds")
 async def get_thresholds():
     """Get current mountain wave safety thresholds"""
