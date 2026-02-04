@@ -228,18 +228,18 @@ function App() {
         )}
 
         <div className="flex flex-wrap items-center gap-4 mb-6">
-          <span className="font-heading font-semibold text-sm text-slate-700 uppercase">Safety Status:</span>
+          <span className="font-heading font-semibold text-sm text-slate-700 uppercase">Mountain Wave Risk:</span>
           <div className="flex items-center gap-2">
             <div className="w-3 h-3 bg-emerald-600"></div>
-            <span className="font-mono text-xs text-slate-600">GO - Favorable</span>
+            <span className="font-mono text-xs text-slate-600">GO - Light winds or non-westerly</span>
           </div>
           <div className="flex items-center gap-2">
             <div className="w-3 h-3 bg-amber-500"></div>
-            <span className="font-mono text-xs text-slate-600">CAUTION - Marginal</span>
+            <span className="font-mono text-xs text-slate-600">CAUTION - 20-30kts from near west</span>
           </div>
           <div className="flex items-center gap-2">
             <div className="w-3 h-3 bg-red-600"></div>
-            <span className="font-mono text-xs text-slate-600">NO-GO - Not recommended</span>
+            <span className="font-mono text-xs text-slate-600">NO-GO - &gt;30kts from west</span>
           </div>
         </div>
 
