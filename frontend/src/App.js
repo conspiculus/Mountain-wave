@@ -259,10 +259,10 @@ function App() {
         <div className="mt-12 pt-6 border-t border-slate-200">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
             <div>
-              <p className="text-sm text-slate-500">Data sourced from NCEP/NOAA GFS models and Aviation Weather Center.</p>
-              <p className="text-xs text-slate-400 mt-1">Altitude levels: 9,000' • 12,000' • 15,000' • 18,000' MSL</p>
+              <p className="text-sm text-slate-500">Mountain wave risk based on interpolated winds at 14,000ft MSL.</p>
+              <p className="text-xs text-slate-400 mt-1">Altitude levels: 9,000' • 12,000' • 15,000' • 18,000' MSL (interpolated at 14,000')</p>
             </div>
-            <p className="font-mono text-xs text-slate-400">Wind thresholds: Safe &lt;25kts • Caution 25-35kts • No-Go &gt;35kts</p>
+            <p className="font-mono text-xs text-slate-400">Westerly winds (240°-300°) at 14,000ft: &lt;25kts GO • 20-30kts CAUTION • &gt;30kts NO-GO</p>
           </div>
         </div>
       </main>
