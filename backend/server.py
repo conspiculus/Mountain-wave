@@ -449,15 +449,23 @@ async def get_all_forecasts():
 
 @api_router.get("/thresholds")
 async def get_thresholds():
-    """Get current safety thresholds"""
+    """Get current mountain wave safety thresholds"""
     return {
-        "thresholds": WIND_THRESHOLDS,
+        "mountain_wave_criteria": {
+            "interpolation_altitude": PEAK_ALTITUDE,
+            "wind_speed_threshold": MW_SPEED_THRESHOLD,
+            "speed_tolerance": MW_SPEED_TOLERANCE,
+            "west_heading": WEST_HEADING,
+            "direction_caution_range": MW_DIR_CAUTION,
+            "direction_danger_range": MW_DIR_DANGER
+        },
         "altitude_levels": ALTITUDE_LEVELS,
         "description": {
-            "safe": "Green - Favorable conditions for mountain flying",
-            "caution": "Orange - Marginal conditions, increased vigilance required",
-            "danger": "Red - Unfavorable conditions, mountain flying not recommended"
-        }
+            "safe": "Green - Winds <25kts at 14,000ft OR winds from north/south (not westerly)",
+            "caution": "Orange - Winds 20-30kts at 14,000ft AND from near west (within 30°)",
+            "danger": "Red - Winds >30kts at 14,000ft AND from west (within 15°)"
+        },
+        "explanation": "Mountain wave turbulence forms when winds at peak height (~14,000ft) exceed 25kts from the west. Status is determined by interpolating wind data at 14,000ft from surrounding altitude levels."
     }
 
 
