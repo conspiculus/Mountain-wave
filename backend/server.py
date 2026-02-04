@@ -764,34 +764,25 @@ async def get_regions():
 
 @api_router.get("/forecast/{region_id}")
 async def get_region_forecast(region_id: str):
-    """Get 5-day forecast for a specific region"""
+    """Get 5-day forecast for a specific region using LIVE winds aloft data"""
     if region_id not in COLORADO_REGIONS:
         raise HTTPException(status_code=404, detail=f"Region {region_id} not found")
     
     region_data = COLORADO_REGIONS[region_id]
     
-    # Try to fetch real data first
-    try:
-        gfs_data = await fetch_gfs_forecast(region_data["lat"], region_data["lon"])
-        winds_data = await fetch_winds_aloft_data(region_data["lat"], region_data["lon"], region_data["stations"])
-    except Exception as e:
-        logger.warning(f"Error fetching external data: {e}")
-        gfs_data = {}
-        winds_data = {}
-    
-    # Generate forecast (using real data when available, simulated otherwise)
-    forecast = generate_forecast_for_region(region_id, region_data)
+    # Generate forecast using live data (falls back to simulated if unavailable)
+    forecast = await generate_forecast_with_live_data(region_id, region_data)
     
     return forecast.model_dump()
 
 
 @api_router.get("/forecast")
 async def get_all_forecasts():
-    """Get 5-day forecast for all regions"""
+    """Get 5-day forecast for all regions using LIVE data"""
     forecasts = {}
     
     for region_id, region_data in COLORADO_REGIONS.items():
-        forecast = generate_forecast_for_region(region_id, region_data)
+        forecast = await generate_forecast_with_live_data(region_id, region_data)
         forecasts[region_id] = forecast.model_dump()
     
     return ForecastResponse(
