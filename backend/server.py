@@ -725,8 +725,6 @@ async def generate_today_forecast(region_id: str, region_data: dict) -> RegionFo
         raw_data=raw_summary,
         last_updated=datetime.now(timezone.utc).isoformat()
     )
-        last_updated=datetime.now(timezone.utc).isoformat()
-    )
 
 
 # API Routes
@@ -756,14 +754,14 @@ async def get_regions():
 
 @api_router.get("/forecast/{region_id}")
 async def get_region_forecast(region_id: str):
-    """Get 5-day forecast for a specific region using LIVE winds aloft data"""
+    """Get TODAY's forecast for a specific region using LIVE 6hr winds aloft data"""
     if region_id not in COLORADO_REGIONS:
         raise HTTPException(status_code=404, detail=f"Region {region_id} not found")
     
     region_data = COLORADO_REGIONS[region_id]
     
-    # Generate forecast using live data (falls back to simulated if unavailable)
-    forecast = await generate_forecast_with_live_data(region_id, region_data)
+    # Generate today's forecast using live 6hr data
+    forecast = await generate_today_forecast(region_id, region_data)
     
     return forecast.model_dump()
 
