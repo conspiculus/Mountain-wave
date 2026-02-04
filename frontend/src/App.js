@@ -264,23 +264,23 @@ function ForecastCard({ day, idx, isToday, style, stations }) {
             </TabsList>
           </Tabs>
 
-          <div className="bg-slate-50 border border-slate-200 overflow-x-auto">
-            <table className="w-full min-w-[200px]">
+          <div className="bg-slate-50 border border-slate-200">
+            <table className="w-full table-fixed text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-100">
-                  <th className="font-mono text-xs uppercase text-slate-500 text-left py-2 px-2 w-[50px]">Alt</th>
-                  <th className="font-mono text-xs uppercase text-slate-500 text-left py-2 px-2 w-[45px]">Dir</th>
-                  <th className="font-mono text-xs uppercase text-slate-500 text-left py-2 px-2 w-[45px]">Spd</th>
-                  <th className="font-mono text-xs uppercase text-slate-500 text-left py-2 px-2 w-[40px]">Tmp</th>
+                  <th className="font-mono text-[10px] uppercase text-slate-500 text-left py-1.5 px-1.5 w-[25%]">Alt</th>
+                  <th className="font-mono text-[10px] uppercase text-slate-500 text-left py-1.5 px-1.5 w-[25%]">Dir</th>
+                  <th className="font-mono text-[10px] uppercase text-slate-500 text-left py-1.5 px-1.5 w-[25%]">Spd</th>
+                  <th className="font-mono text-[10px] uppercase text-slate-500 text-left py-1.5 px-1.5 w-[25%]">Tmp</th>
                 </tr>
               </thead>
               <tbody>
                 {displayWinds.map((w, wi) => (
                   <tr key={wi} className="border-b border-slate-100 last:border-b-0">
-                    <td className="py-1.5 px-2"><span className="font-mono text-xs bg-slate-100 px-1 py-0.5">{(w.altitude_ft/1000).toFixed(0)}k'</span></td>
-                    <td className="font-mono text-sm py-1.5 px-2">{w.wind_direction_deg}°</td>
-                    <td className="font-mono text-sm font-medium py-1.5 px-2">{w.wind_speed_kts}</td>
-                    <td className="font-mono text-sm py-1.5 px-2">{w.temperature_c}°</td>
+                    <td className="py-1 px-1.5"><span className="font-mono text-xs">{(w.altitude_ft/1000).toFixed(0)}k</span></td>
+                    <td className="font-mono text-xs py-1 px-1.5">{w.wind_direction_deg}°</td>
+                    <td className="font-mono text-xs font-medium py-1 px-1.5">{w.wind_speed_kts}</td>
+                    <td className="font-mono text-xs py-1 px-1.5">{w.temperature_c}°</td>
                   </tr>
                 ))}
               </tbody>
