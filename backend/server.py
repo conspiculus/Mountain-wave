@@ -322,7 +322,22 @@ def parse_winds_aloft_text(raw_text: str, target_stations: List[str]) -> Dict[st
 def decode_wind_temp(wind_str: str, altitude: int) -> Optional[Dict]:
     """
     Decode a single wind/temp string from FB winds format.
-    Examples: 3418-04, 9900+07, 0158-28, 017943
+    
+    Format: DDSS or DDSSTT or DDSS+TT or DDSS-TT
+    - DD = direction in tens of degrees (00-36)
+    - SS = speed in knots
+    - TT = temperature (+ or - prefix, or negative assumed above 24000)
+    
+    Special cases:
+    - 9900 = Light and variable
+    - Speeds >99kts: DD shows direction+50, SS shows speed-100
+      e.g., 7545 = (75-50)*10 = 250°, speed = 45+100 = 145kts
+    
+    Examples from real data:
+    - 3418-04 = 340° at 18kts, -4°C
+    - 3629-08 = 360° at 29kts, -8°C  
+    - 0158-28 = 010° at 58kts, -28°C (NOT >99kts because 01 < 51)
+    - 017943 = 010° at 79kts, -43°C (high altitude format)
     """
     if not wind_str or wind_str == '':
         return None
@@ -330,8 +345,6 @@ def decode_wind_temp(wind_str: str, altitude: int) -> Optional[Dict]:
     try:
         # Handle light/variable winds
         if wind_str.startswith('9900'):
-            direction = 0  # Variable
-            speed = 0
             temp = None
             if len(wind_str) > 4:
                 temp_str = wind_str[4:]
@@ -339,21 +352,23 @@ def decode_wind_temp(wind_str: str, altitude: int) -> Optional[Dict]:
                     temp = int(temp_str[1:])
                 elif temp_str.startswith('-'):
                     temp = -int(temp_str[1:])
-            return {"direction": direction, "speed": speed, "temp": temp, "variable": True}
+            return {"direction": 0, "speed": 0, "temp": temp, "variable": True, "raw": wind_str}
         
-        # Standard format: DDSS or DDSSTT or DDSS+TT or DDSS-TT
         if len(wind_str) < 4:
             return None
             
-        dir_tens = int(wind_str[0:2])
-        speed = int(wind_str[2:4])
+        dir_code = int(wind_str[0:2])
+        speed_code = int(wind_str[2:4])
         
-        # Handle speeds > 99 knots (direction += 50, speed += 100)
-        if dir_tens >= 51:
-            dir_tens -= 50
-            speed += 100
+        # Check if speed > 99 knots (direction code >= 51)
+        if dir_code >= 51:
+            direction = (dir_code - 50) * 10
+            speed = speed_code + 100
+        else:
+            direction = dir_code * 10
+            speed = speed_code
             
-        direction = dir_tens * 10
+        # Handle 360 vs 0 (360 = north, 0 = calm/variable)
         if direction == 0 and speed > 0:
             direction = 360
             
@@ -366,11 +381,10 @@ def decode_wind_temp(wind_str: str, altitude: int) -> Optional[Dict]:
             elif temp_str.startswith('-'):
                 temp = -int(temp_str[1:])
             elif len(temp_str) >= 2:
-                # Format like 017943 = 01 dir, 79 speed+100, -43 temp
-                # Or high altitude format with temp embedded
-                temp = -int(temp_str[:2]) if len(temp_str) >= 2 else None
+                # High altitude format: last 2 digits are temp (always negative above 24000)
+                temp = -int(temp_str[:2])
                 
-        return {"direction": direction, "speed": speed, "temp": temp, "variable": False}
+        return {"direction": direction, "speed": speed, "temp": temp, "variable": False, "raw": wind_str}
         
     except (ValueError, IndexError) as e:
         logger.debug(f"Could not decode wind string '{wind_str}': {e}")
