@@ -219,55 +219,73 @@ def calculate_safety_status(winds: List[WindData], max_gust: Optional[int] = Non
     return status, reason, mw_status
 
 
-async def fetch_winds_aloft_data(stations: List[str]) -> Dict[str, Any]:
-    """Fetch winds aloft data from Aviation Weather Center"""
-    winds_data = {}
-    
-    # FB Winds forecast periods: 06, 12, 24 hours
-    # We'll fetch multiple periods for a 5-day outlook
-    forecast_periods = ["06", "12", "24"]
+async def fetch_winds_aloft_6hr(stations: List[str]) -> Dict[str, Any]:
+    """Fetch 6-hour winds aloft forecast from Aviation Weather Center"""
+    result = {
+        "raw_text": "",
+        "data_time": "",
+        "valid_time": "",
+        "use_time": "",
+        "stations": {}
+    }
     
     async with httpx.AsyncClient(timeout=30.0) as http_client:
         try:
             url = "https://aviationweather.gov/api/data/windtemp"
             headers = {"User-Agent": "ColoradoMountainForecast/1.0"}
+            params = {
+                "region": "all",
+                "level": "low",
+                "fcst": "06"
+            }
             
-            for fcst_period in forecast_periods:
-                params = {
-                    "region": "all",
-                    "level": "low",
-                    "fcst": fcst_period
-                }
+            response = await http_client.get(url, params=params, headers=headers)
+            if response.status_code == 200:
+                raw_text = response.text
+                result["raw_text"] = raw_text
                 
-                response = await http_client.get(url, params=params, headers=headers)
-                if response.status_code == 200:
-                    raw_text = response.text
-                    parsed = parse_winds_aloft_text(raw_text, stations)
-                    winds_data[fcst_period] = parsed
-                    logger.info(f"Fetched winds aloft for period {fcst_period}h: {len(parsed)} stations")
-                else:
-                    logger.warning(f"Winds aloft API returned status {response.status_code}")
+                # Parse header info
+                for line in raw_text.split('\n'):
+                    if 'DATA BASED ON' in line:
+                        # Extract data time: "DATA BASED ON 041200Z"
+                        parts = line.split()
+                        for p in parts:
+                            if p.endswith('Z') and len(p) == 7:
+                                result["data_time"] = p
+                    if 'VALID' in line:
+                        # Extract valid time: "VALID 041800Z   FOR USE 1400-2100Z"
+                        parts = line.split()
+                        for i, p in enumerate(parts):
+                            if p == 'VALID' and i+1 < len(parts):
+                                result["valid_time"] = parts[i+1]
+                            if p == 'USE' and i+1 < len(parts):
+                                result["use_time"] = parts[i+1]
+                
+                # Parse station data
+                result["stations"] = parse_winds_aloft_text(raw_text, stations)
+                logger.info(f"Fetched 6hr winds aloft: {list(result['stations'].keys())}")
+            else:
+                logger.warning(f"Winds aloft API returned status {response.status_code}")
                     
         except Exception as e:
             logger.warning(f"Aviation Weather API error: {e}")
     
-    return winds_data
+    return result
 
 
 def parse_winds_aloft_text(raw_text: str, target_stations: List[str]) -> Dict[str, Dict]:
     """
     Parse FB Winds text format.
-    Format: STATION 3000 6000 9000 12000 18000 24000 30000 34000 39000
-    Wind format: DDSS or DDSS+TT or DDSS-TT
-    DD = direction (tens of degrees), SS = speed (knots)
-    Light/variable = 9900, Calm = 0000
-    Speeds >99kts: add 50 to direction, subtract 100 from speed shown
+    
+    Column positions (0-indexed after station ID):
+    FT  3000    6000    9000   12000   18000   24000  30000  34000  39000
+        col0    col1    col2   col3    col4    col5   col6   col7   col8
     """
     parsed_data = {}
     
     lines = raw_text.strip().split('\n')
     
-    # Standard altitude columns in FB winds
+    # Column index to altitude mapping
     altitude_map = {
         0: 3000,
         1: 6000, 
@@ -281,8 +299,11 @@ def parse_winds_aloft_text(raw_text: str, target_stations: List[str]) -> Dict[st
     }
     
     for line in lines:
+        original_line = line
         line = line.strip()
-        if not line or line.startswith('FT') or line.startswith('000') or line.startswith('FB') or line.startswith('DATA') or line.startswith('VALID'):
+        if not line:
+            continue
+        if line.startswith(('FT', '000', 'FB', 'DATA', 'VALID')):
             continue
             
         parts = line.split()
@@ -294,6 +315,7 @@ def parse_winds_aloft_text(raw_text: str, target_stations: List[str]) -> Dict[st
             continue
             
         winds = {}
+        raw_winds = {}
         wind_parts = parts[1:]
         
         for idx, wind_str in enumerate(wind_parts):
@@ -301,12 +323,22 @@ def parse_winds_aloft_text(raw_text: str, target_stations: List[str]) -> Dict[st
                 break
                 
             altitude = altitude_map[idx]
+            raw_winds[altitude] = wind_str
             
-            # Skip if we don't need this altitude
+            # Only process altitudes we care about
             if altitude not in ALTITUDE_LEVELS:
                 continue
                 
             wind_info = decode_wind_temp(wind_str, altitude)
+            if wind_info:
+                winds[altitude] = wind_info
+        
+        if winds:
+            parsed_data[station_id] = {
+                "winds": winds,
+                "raw_line": original_line.strip(),
+                "raw_winds": raw_winds
+            }
             if wind_info:
                 winds[altitude] = wind_info
         
