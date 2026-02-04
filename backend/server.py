@@ -42,7 +42,7 @@ COLORADO_REGIONS = {
         "lon": -104.9903,
         "elevation_ft": 14000,
         "stations": [
-            {"id": "DEN", "name": "Denver"},
+            {"id": "BJC", "name": "Broomfield/Jeffco"},
             {"id": "COS", "name": "Colorado Springs"}
         ]
     },
