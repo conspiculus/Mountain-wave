@@ -1,139 +1,11 @@
 import { useState, useEffect } from "react";
 import "@/App.css";
 import axios from "axios";
-import { Mountain, Wind, CloudSun, Eye, Waves, AlertTriangle, RefreshCw, Plane } from "lucide-react";
+import { Mountain, CloudSun, Eye, Waves, AlertTriangle, RefreshCw, Plane } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
-const API = `${BACKEND_URL}/api`;
-
-function StatusBadge({ status }) {
-  if (status === "safe") {
-    return <span data-testid="status-badge-safe" className="inline-flex items-center px-3 py-1 text-xs font-semibold uppercase tracking-wider bg-[#ECFDF5] text-[#065F46] border border-[#10B981]">GO</span>;
-  }
-  if (status === "danger") {
-    return <span data-testid="status-badge-danger" className="inline-flex items-center px-3 py-1 text-xs font-semibold uppercase tracking-wider bg-[#FEF2F2] text-[#991B1B] border border-[#EF4444]">NO-GO</span>;
-  }
-  return <span data-testid="status-badge-caution" className="inline-flex items-center px-3 py-1 text-xs font-semibold uppercase tracking-wider bg-[#FFFBEB] text-[#92400E] border border-[#F59E0B]">CAUTION</span>;
-}
-
-function WindRow({ altitude, direction, speed, temp }) {
-  return (
-    <div className="grid grid-cols-4 gap-4 py-2 border-b border-slate-100 last:border-b-0">
-      <span className="font-mono text-xs bg-slate-100 px-2 py-1">{altitude.toLocaleString()}'</span>
-      <span className="font-mono text-sm">{direction}°</span>
-      <span className="font-mono text-sm font-medium">{speed} kts</span>
-      <span className="font-mono text-sm">{temp}°C</span>
-    </div>
-  );
-}
-
-function WindsTable({ winds }) {
-  return (
-    <div className="bg-slate-50 border border-slate-200">
-      <div className="grid grid-cols-4 gap-4 px-3 py-2 border-b border-slate-200 bg-slate-100">
-        <span className="font-mono text-xs uppercase text-slate-500">Alt</span>
-        <span className="font-mono text-xs uppercase text-slate-500">Dir</span>
-        <span className="font-mono text-xs uppercase text-slate-500">Speed</span>
-        <span className="font-mono text-xs uppercase text-slate-500">Temp</span>
-      </div>
-      <div className="px-3">
-        {winds.map(function(w, i) {
-          return <WindRow key={i} altitude={w.altitude_ft} direction={w.wind_direction_deg} speed={w.wind_speed_kts} temp={w.temperature_c} />;
-        })}
-      </div>
-    </div>
-  );
-}
-
-function ForecastCard({ forecast, index }) {
-  const isToday = index === 0;
-  let barColor = "bg-[#D97706]";
-  let boxBg = "bg-[#FFFBEB]";
-  let boxBorder = "border-[#F59E0B]";
-  
-  if (forecast.status === "safe") {
-    barColor = "bg-[#059669]";
-    boxBg = "bg-[#ECFDF5]";
-    boxBorder = "border-[#10B981]";
-  } else if (forecast.status === "danger") {
-    barColor = "bg-[#DC2626]";
-    boxBg = "bg-[#FEF2F2]";
-    boxBorder = "border-[#EF4444]";
-  }
-
-  return (
-    <div data-testid={`forecast-card-${index}`} className="bg-white border border-slate-200 overflow-hidden hover:border-slate-300 transition-colors">
-      <div className={`h-2 ${barColor}`}></div>
-      <div className="p-5">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h3 className="font-heading font-semibold text-lg text-slate-900 uppercase">{isToday ? "Today" : forecast.day_name}</h3>
-            <p className="font-mono text-xs text-slate-500">{forecast.date}</p>
-          </div>
-          <StatusBadge status={forecast.status} />
-        </div>
-
-        <div className={`${boxBg} p-3 mb-4 border ${boxBorder}`}>
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="font-mono text-xs uppercase text-slate-500 mb-1">Max Wind</p>
-              <p className="font-mono text-2xl font-medium text-slate-900">{forecast.max_wind_speed} <span className="text-sm">kts</span></p>
-            </div>
-            {forecast.max_gust_speed && (
-              <div className="text-right">
-                <p className="font-mono text-xs uppercase text-slate-500 mb-1">Gusts</p>
-                <p className="font-mono text-lg font-medium text-slate-700">{forecast.max_gust_speed} kts</p>
-              </div>
-            )}
-          </div>
-        </div>
-
-        <p className="text-sm text-slate-600 mb-4">{forecast.status_reason}</p>
-
-        <div className="mb-4">
-          <p className="font-mono text-xs uppercase text-slate-500 mb-2">Winds Aloft</p>
-          <WindsTable winds={forecast.winds} />
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          <div className="flex items-center gap-2 p-2 bg-slate-50 border border-slate-100">
-            <CloudSun className="w-4 h-4 text-slate-500" />
-            <span className="font-mono text-xs text-slate-700 truncate">{forecast.cloud_cover}</span>
-          </div>
-          <div className="flex items-center gap-2 p-2 bg-slate-50 border border-slate-100">
-            <Eye className="w-4 h-4 text-slate-500" />
-            <span className="font-mono text-xs text-slate-700 truncate">{forecast.visibility}</span>
-          </div>
-          <div className="flex items-center gap-2 p-2 bg-slate-50 border border-slate-100">
-            <Waves className="w-4 h-4 text-slate-500" />
-            <span className="font-mono text-xs text-slate-700 truncate">{forecast.turbulence}</span>
-          </div>
-          <div className="flex items-center gap-2 p-2 bg-slate-50 border border-slate-100">
-            <AlertTriangle className="w-4 h-4 text-slate-500" />
-            <span className="font-mono text-xs text-slate-700 truncate">{forecast.mountain_wave}</span>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function Skeleton() {
-  return (
-    <div className="bg-white border border-slate-200 overflow-hidden">
-      <div className="h-2 bg-slate-200 animate-pulse"></div>
-      <div className="p-5">
-        <div className="flex justify-between mb-4">
-          <div className="h-6 w-24 bg-slate-200 animate-pulse rounded"></div>
-          <div className="h-6 w-16 bg-slate-200 animate-pulse rounded"></div>
-        </div>
-        <div className="h-20 bg-slate-200 animate-pulse rounded mb-4"></div>
-        <div className="h-32 bg-slate-200 animate-pulse rounded"></div>
-      </div>
-    </div>
-  );
-}
+const API = BACKEND_URL + "/api";
 
 function App() {
   const [regions, setRegions] = useState([]);
@@ -175,22 +47,10 @@ function App() {
 
   const currentRegion = regions.find(function(r) { return r.id === selectedRegion; });
 
-  function renderForecasts() {
-    if (loading) {
-      return [0,1,2,3,4].map(function(i) { return <Skeleton key={i} />; });
-    }
-    if (forecast && forecast.forecasts) {
-      return forecast.forecasts.map(function(day, idx) {
-        return <ForecastCard key={day.date} forecast={day} index={idx} />;
-      });
-    }
-    return null;
-  }
-
-  function renderRegionOptions() {
-    return regions.map(function(region) {
-      return <SelectItem key={region.id} value={region.id} data-testid={"region-option-" + region.id}>{region.name}</SelectItem>;
-    });
+  function getStatusColors(status) {
+    if (status === "safe") return { bar: "bg-[#059669]", box: "bg-[#ECFDF5] border-[#10B981]", badge: "bg-[#ECFDF5] text-[#065F46] border-[#10B981]", label: "GO" };
+    if (status === "danger") return { bar: "bg-[#DC2626]", box: "bg-[#FEF2F2] border-[#EF4444]", badge: "bg-[#FEF2F2] text-[#991B1B] border-[#EF4444]", label: "NO-GO" };
+    return { bar: "bg-[#D97706]", box: "bg-[#FFFBEB] border-[#F59E0B]", badge: "bg-[#FFFBEB] text-[#92400E] border-[#F59E0B]", label: "CAUTION" };
   }
 
   return (
@@ -213,7 +73,11 @@ function App() {
                 <SelectTrigger data-testid="region-selector" className="w-[220px] bg-white border-slate-200">
                   <SelectValue placeholder="Select Region" />
                 </SelectTrigger>
-                <SelectContent>{renderRegionOptions()}</SelectContent>
+                <SelectContent>
+                  {regions.map(function(region) {
+                    return <SelectItem key={region.id} value={region.id}>{region.name}</SelectItem>;
+                  })}
+                </SelectContent>
               </Select>
 
               <button
@@ -282,7 +146,99 @@ function App() {
         )}
 
         <div data-testid="forecast-grid" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6">
-          {renderForecasts()}
+          {loading && [0,1,2,3,4].map(function(i) {
+            return (
+              <div key={i} className="bg-white border border-slate-200 overflow-hidden">
+                <div className="h-2 bg-slate-200 animate-pulse"></div>
+                <div className="p-5">
+                  <div className="h-6 w-24 bg-slate-200 animate-pulse rounded mb-4"></div>
+                  <div className="h-20 bg-slate-200 animate-pulse rounded mb-4"></div>
+                  <div className="h-32 bg-slate-200 animate-pulse rounded"></div>
+                </div>
+              </div>
+            );
+          })}
+          
+          {!loading && forecast && forecast.forecasts && forecast.forecasts.map(function(day, idx) {
+            const colors = getStatusColors(day.status);
+            const isToday = idx === 0;
+            return (
+              <div key={day.date} data-testid={"forecast-card-" + idx} className="bg-white border border-slate-200 overflow-hidden hover:border-slate-300 transition-colors">
+                <div className={"h-2 " + colors.bar}></div>
+                <div className="p-5">
+                  <div className="flex items-center justify-between mb-4">
+                    <div>
+                      <h3 className="font-heading font-semibold text-lg text-slate-900 uppercase">{isToday ? "Today" : day.day_name}</h3>
+                      <p className="font-mono text-xs text-slate-500">{day.date}</p>
+                    </div>
+                    <span className={"inline-flex items-center px-3 py-1 text-xs font-semibold uppercase tracking-wider border " + colors.badge}>
+                      {colors.label}
+                    </span>
+                  </div>
+
+                  <div className={"p-3 mb-4 border " + colors.box}>
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="font-mono text-xs uppercase text-slate-500 mb-1">Max Wind</p>
+                        <p className="font-mono text-2xl font-medium text-slate-900">{day.max_wind_speed} <span className="text-sm">kts</span></p>
+                      </div>
+                      {day.max_gust_speed && (
+                        <div className="text-right">
+                          <p className="font-mono text-xs uppercase text-slate-500 mb-1">Gusts</p>
+                          <p className="font-mono text-lg font-medium text-slate-700">{day.max_gust_speed} kts</p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <p className="text-sm text-slate-600 mb-4">{day.status_reason}</p>
+
+                  <div className="mb-4">
+                    <p className="font-mono text-xs uppercase text-slate-500 mb-2">Winds Aloft</p>
+                    <div className="bg-slate-50 border border-slate-200">
+                      <div className="grid grid-cols-4 gap-4 px-3 py-2 border-b border-slate-200 bg-slate-100">
+                        <span className="font-mono text-xs uppercase text-slate-500">Alt</span>
+                        <span className="font-mono text-xs uppercase text-slate-500">Dir</span>
+                        <span className="font-mono text-xs uppercase text-slate-500">Speed</span>
+                        <span className="font-mono text-xs uppercase text-slate-500">Temp</span>
+                      </div>
+                      <div className="px-3">
+                        {day.winds.map(function(w, wi) {
+                          return (
+                            <div key={wi} className="grid grid-cols-4 gap-4 py-2 border-b border-slate-100 last:border-b-0">
+                              <span className="font-mono text-xs bg-slate-100 px-2 py-1">{w.altitude_ft.toLocaleString()}'</span>
+                              <span className="font-mono text-sm">{w.wind_direction_deg}°</span>
+                              <span className="font-mono text-sm font-medium">{w.wind_speed_kts} kts</span>
+                              <span className="font-mono text-sm">{w.temperature_c}°C</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="flex items-center gap-2 p-2 bg-slate-50 border border-slate-100">
+                      <CloudSun className="w-4 h-4 text-slate-500" />
+                      <span className="font-mono text-xs text-slate-700 truncate">{day.cloud_cover}</span>
+                    </div>
+                    <div className="flex items-center gap-2 p-2 bg-slate-50 border border-slate-100">
+                      <Eye className="w-4 h-4 text-slate-500" />
+                      <span className="font-mono text-xs text-slate-700 truncate">{day.visibility}</span>
+                    </div>
+                    <div className="flex items-center gap-2 p-2 bg-slate-50 border border-slate-100">
+                      <Waves className="w-4 h-4 text-slate-500" />
+                      <span className="font-mono text-xs text-slate-700 truncate">{day.turbulence}</span>
+                    </div>
+                    <div className="flex items-center gap-2 p-2 bg-slate-50 border border-slate-100">
+                      <AlertTriangle className="w-4 h-4 text-slate-500" />
+                      <span className="font-mono text-xs text-slate-700 truncate">{day.mountain_wave}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
 
         <div className="mt-12 pt-6 border-t border-slate-200">
