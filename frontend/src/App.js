@@ -81,7 +81,7 @@ function App() {
         <div className="flex justify-between items-start">
           <div>
             <h1 className="font-bold text-xl uppercase">Colorado Mountain Flying</h1>
-            <p className="text-sm text-slate-500">{f.date} • Valid {lt} ({f.valid_time})</p>
+            <p className="text-sm text-slate-500">{f.date} • Valid Until {lt} ({f.valid_time})</p>
           </div>
           <div className="text-right text-xs text-slate-500">
             <p>Auto-refresh: ON (every 5 min)</p>
