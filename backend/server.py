@@ -294,15 +294,19 @@ def generate_realistic_winds(day_offset: int, region_elevation: int, seed_value:
     random.seed(seed_value + day_offset)
     
     winds = []
-    base_wind = random.randint(5, 20) + (day_offset * 2)
+    base_wind = random.randint(8, 25) + (day_offset * 3)
+    
+    # Vary wind direction - sometimes westerly (mountain wave risk), sometimes not
+    # Use day offset to create variation across the forecast
+    base_direction = random.choice([240, 250, 260, 270, 280, 290, 300, 320, 340, 360, 20, 40])
     
     for altitude in ALTITUDE_LEVELS:
         # Winds typically increase with altitude
         altitude_factor = (altitude - 9000) / 9000
-        wind_speed = min(int(base_wind * (1 + altitude_factor * 0.5) + random.randint(-5, 10)), 80)
+        wind_speed = min(int(base_wind * (1 + altitude_factor * 0.6) + random.randint(-3, 8)), 60)
         
-        # Direction typically from west/southwest in Colorado
-        direction = random.randint(230, 290)
+        # Direction varies slightly with altitude
+        direction = (base_direction + random.randint(-15, 15)) % 360
         
         # Temperature decreases with altitude (standard lapse rate ~2°C per 1000ft)
         temp = int(15 - ((altitude - 5000) / 1000) * 2) + random.randint(-3, 3)
@@ -310,7 +314,7 @@ def generate_realistic_winds(day_offset: int, region_elevation: int, seed_value:
         winds.append(WindData(
             altitude_ft=altitude,
             wind_speed_kts=max(0, wind_speed),
-            wind_direction_deg=direction,
+            wind_direction_deg=direction if direction > 0 else 360,
             temperature_c=temp
         ))
     
@@ -338,19 +342,24 @@ def generate_forecast_for_region(region_id: str, region_data: dict) -> RegionFor
         random.seed(seed + day_offset + 1000)
         gust = max_wind + random.randint(5, 15) if max_wind > 15 else None
         
-        # Calculate safety status
-        status, reason = calculate_safety_status(winds, gust)
+        # Calculate safety status using mountain wave criteria
+        status, reason, mw_status = calculate_safety_status(winds, gust)
         
-        # Generate other conditions
+        # Get interpolated wind at 14,000ft for display
+        speed_14k, dir_14k = interpolate_wind_at_altitude(winds, PEAK_ALTITUDE)
+        
+        # Generate other conditions based on mountain wave risk
         random.seed(seed + day_offset + 2000)
         cloud_options = ["Clear", "Few clouds", "Scattered", "Broken", "Overcast"]
         visibility_options = ["Unlimited", ">10SM", "5-10SM", "3-5SM", "1-3SM"]
-        turbulence_options = ["None", "Light", "Light-Moderate", "Moderate", "Moderate-Severe", "Severe"]
-        wave_options = ["None expected", "Possible light", "Possible moderate", "Likely moderate", "Strong likely"]
         
-        # Higher winds = more turbulence and wave activity
-        turbulence_idx = min(len(turbulence_options) - 1, max_wind // 15)
-        wave_idx = min(len(wave_options) - 1, max_wind // 12)
+        # Turbulence correlates with mountain wave activity
+        if status == "danger":
+            turbulence = "Moderate-Severe"
+        elif status == "caution":
+            turbulence = "Light-Moderate"
+        else:
+            turbulence = "None" if max_wind < 15 else "Light"
         
         forecasts.append(DayForecast(
             date=forecast_date.strftime("%Y-%m-%d"),
@@ -360,10 +369,10 @@ def generate_forecast_for_region(region_id: str, region_data: dict) -> RegionFor
             winds=winds,
             max_wind_speed=max_wind,
             max_gust_speed=gust,
-            cloud_cover=random.choice(cloud_options[:3]) if max_wind < 30 else random.choice(cloud_options[2:]),
-            visibility=random.choice(visibility_options[:3]) if max_wind < 30 else random.choice(visibility_options[2:]),
-            turbulence=turbulence_options[turbulence_idx],
-            mountain_wave=wave_options[wave_idx]
+            cloud_cover=random.choice(cloud_options[:3]) if status != "danger" else random.choice(cloud_options[2:]),
+            visibility=random.choice(visibility_options[:3]) if status != "danger" else random.choice(visibility_options[2:]),
+            turbulence=turbulence,
+            mountain_wave=mw_status
         ))
     
     return RegionForecast(
