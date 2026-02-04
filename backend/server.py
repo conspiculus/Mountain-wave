@@ -48,8 +48,9 @@ COLORADO_REGIONS = {
     }
 }
 
-# Altitude levels for winds aloft (in feet)
-ALTITUDE_LEVELS = [9000, 12000, 15000, 18000]
+# Altitude levels for winds aloft (in feet) - matches FB winds format
+# Note: FB winds does NOT include 15000ft - only 9000, 12000, 18000, 24000, etc.
+ALTITUDE_LEVELS = [9000, 12000, 18000]
 
 # Mountain Wave Safety Parameters
 # Mountain wave forms when wind at peak height (~14,000ft) is >25kts from the west
