@@ -264,22 +264,27 @@ function ForecastCard({ day, idx, isToday, style, stations }) {
             </TabsList>
           </Tabs>
 
-          <div className="bg-slate-50 border border-slate-200">
-            <div className="grid grid-cols-[55px_50px_55px_45px] px-2 py-2 border-b border-slate-200 bg-slate-100 gap-1">
-              <span className="font-mono text-xs uppercase text-slate-500">Alt</span>
-              <span className="font-mono text-xs uppercase text-slate-500">Dir</span>
-              <span className="font-mono text-xs uppercase text-slate-500">Spd</span>
-              <span className="font-mono text-xs uppercase text-slate-500">Tmp</span>
-            </div>
-            <div className="px-2">
-              {displayWinds.map((w, wi) => (
-                <div key={wi} className="grid grid-cols-[55px_50px_55px_45px] py-2 border-b border-slate-100 last:border-b-0 gap-1">
-                  <span className="font-mono text-xs bg-slate-100 px-1 py-0.5 w-fit">{w.altitude_ft.toLocaleString()}'</span>
-                  <span className="font-mono text-sm">{w.wind_direction_deg}°</span>
-                  <span className="font-mono text-sm font-medium">{w.wind_speed_kts}kt</span>
-                  <span className="font-mono text-sm">{w.temperature_c}°</span>
-                </div>
-              ))}
+          <div className="bg-slate-50 border border-slate-200 overflow-x-auto">
+            <table className="w-full min-w-[200px]">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-100">
+                  <th className="font-mono text-xs uppercase text-slate-500 text-left py-2 px-2 w-[50px]">Alt</th>
+                  <th className="font-mono text-xs uppercase text-slate-500 text-left py-2 px-2 w-[45px]">Dir</th>
+                  <th className="font-mono text-xs uppercase text-slate-500 text-left py-2 px-2 w-[45px]">Spd</th>
+                  <th className="font-mono text-xs uppercase text-slate-500 text-left py-2 px-2 w-[40px]">Tmp</th>
+                </tr>
+              </thead>
+              <tbody>
+                {displayWinds.map((w, wi) => (
+                  <tr key={wi} className="border-b border-slate-100 last:border-b-0">
+                    <td className="py-1.5 px-2"><span className="font-mono text-xs bg-slate-100 px-1 py-0.5">{(w.altitude_ft/1000).toFixed(0)}k'</span></td>
+                    <td className="font-mono text-sm py-1.5 px-2">{w.wind_direction_deg}°</td>
+                    <td className="font-mono text-sm font-medium py-1.5 px-2">{w.wind_speed_kts}</td>
+                    <td className="font-mono text-sm py-1.5 px-2">{w.temperature_c}°</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
             </div>
           </div>
         </div>
