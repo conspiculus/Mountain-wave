@@ -285,7 +285,6 @@ function ForecastCard({ day, idx, isToday, style, stations }) {
                 ))}
               </tbody>
             </table>
-            </div>
           </div>
         </div>
 
