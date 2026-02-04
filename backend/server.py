@@ -71,26 +71,27 @@ class WindData(BaseModel):
     wind_speed_kts: int
     wind_direction_deg: int
     temperature_c: Optional[int] = None
+    raw: Optional[str] = None  # Raw FB winds string for verification
 
 
 class StationWinds(BaseModel):
     station_id: str
     station_name: str
     winds: List[WindData]
+    raw_line: Optional[str] = None  # Full raw line from FB winds
 
 
-class DayForecast(BaseModel):
+class TodayForecast(BaseModel):
     date: str
-    day_name: str
+    valid_time: str  # e.g. "1800Z"
+    data_time: str   # e.g. "1200Z"  
+    use_time: str    # e.g. "1400-2100Z"
     status: str  # "safe", "caution", "danger"
     status_reason: str
     avg_wind_speed: int  # Averaged from both stations at 14,000ft
     avg_wind_direction: int  # Averaged direction
     winds: List[WindData]  # Averaged winds for display
     station_winds: List[StationWinds]  # Individual station data
-    cloud_cover: Optional[str] = None
-    visibility: Optional[str] = None
-    turbulence: Optional[str] = None
     mountain_wave: Optional[str] = None
 
 
@@ -100,13 +101,9 @@ class RegionForecast(BaseModel):
     region_description: str
     elevation_ft: int
     stations: List[Dict[str, str]]
-    forecasts: List[DayForecast]
+    forecast: TodayForecast  # Single forecast for today
+    raw_data: str  # Raw FB winds text for verification
     last_updated: str
-
-
-class ForecastResponse(BaseModel):
-    regions: Dict[str, RegionForecast]
-    generated_at: str
 
 
 def interpolate_wind_at_altitude(winds: List[WindData], target_altitude: int) -> tuple:
