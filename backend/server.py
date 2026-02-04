@@ -339,11 +339,6 @@ def parse_winds_aloft_text(raw_text: str, target_stations: List[str]) -> Dict[st
                 "raw_line": original_line.strip(),
                 "raw_winds": raw_winds
             }
-            if wind_info:
-                winds[altitude] = wind_info
-        
-        if winds:
-            parsed_data[station_id] = winds
             
     return parsed_data
 
