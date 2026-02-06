@@ -110,7 +110,43 @@ function App() {
     return function() { clearInterval(interval); };
   }, []);
 
-  if (!d1 || !d2 || !d3 || !d1_12 || !d2_12 || !d3_12 || !d1_24 || !d2_24 || !d3_24) return <div className="p-8">Loading...</div>;
+  if (!d1 || !d2 || !d3 || !d1_12 || !d2_12 || !d3_12 || !d1_24 || !d2_24 || !d3_24) return (
+    <div style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",background:"#F8FAFC"}}>
+      <style>{`
+        .mw-loader{display:flex;flex-direction:column;align-items:center;gap:16px}
+        .mw-loader svg{width:120px;height:80px}
+        .mw-mountain{fill:none;stroke:#334155;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+        .mw-lenticular{fill:none;stroke-width:1.5;stroke-linecap:round;opacity:0}
+        .mw-l1{stroke:#0369A1;animation:mw-cloud 2.8s ease-in-out infinite}
+        .mw-l2{stroke:#0369A1;opacity:0.5;animation:mw-cloud 2.8s ease-in-out 0.4s infinite}
+        .mw-l3{stroke:#94a3b8;animation:mw-cloud 2.8s ease-in-out 0.8s infinite}
+        .mw-wind{stroke:#cbd5e1;stroke-width:1;stroke-linecap:round;stroke-dasharray:8 6}
+        .mw-w1{animation:mw-drift 3s linear infinite}
+        .mw-w2{animation:mw-drift 3s linear 1s infinite}
+        .mw-w3{animation:mw-drift 3s linear 2s infinite}
+        .mw-text{font-family:'JetBrains Mono','SF Mono',monospace;font-size:10px;letter-spacing:3px;text-transform:uppercase;color:#94a3b8;animation:mw-pulse 2.8s ease-in-out infinite}
+        @keyframes mw-cloud{0%{opacity:0;transform:translateX(2px) scaleX(0.92)}30%{opacity:0.85}50%{opacity:1;transform:translateX(0) scaleX(1)}70%{opacity:0.85}100%{opacity:0;transform:translateX(-2px) scaleX(0.92)}}
+        @keyframes mw-drift{0%{stroke-dashoffset:28;opacity:0}15%{opacity:0.6}85%{opacity:0.6}100%{stroke-dashoffset:-28;opacity:0}}
+        @keyframes mw-pulse{0%,100%{opacity:0.4}50%{opacity:1}}
+      `}</style>
+      <div className="mw-loader">
+        <svg viewBox="0 0 120 80" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <line className="mw-wind mw-w1" x1="10" y1="28" x2="50" y2="28" />
+          <line className="mw-wind mw-w2" x1="70" y1="22" x2="110" y2="22" />
+          <line className="mw-wind mw-w3" x1="5" y1="36" x2="42" y2="36" />
+          <polyline className="mw-mountain"
+            points="0,68 18,52 32,60 48,38 60,48 72,34 88,50 100,44 112,54 120,48" />
+          <path className="mw-lenticular mw-l1"
+            d="M46,20 C50,16 58,13.5 72,13.5 C86,13.5 94,16 98,20 C94,23 86,25 72,25 C58,25 50,23 46,20Z" />
+          <path className="mw-lenticular mw-l2"
+            d="M54,11 C57,8.5 63,7 72,7 C81,7 87,8.5 90,11 C87,13 81,14.2 72,14.2 C63,14.2 57,13 54,11Z" />
+          <path className="mw-lenticular mw-l3"
+            d="M31,28 C34,25.8 39,24.5 46,24.5 C53,24.5 58,25.8 61,28 C58,29.8 53,30.8 46,30.8 C39,30.8 34,29.8 31,28Z" />
+        </svg>
+        <span className="mw-text">Loading</span>
+      </div>
+    </div>
+  );
 
   var f = d1.forecast;
   var m = new Date().getMonth();
