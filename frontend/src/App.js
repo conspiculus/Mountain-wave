@@ -268,7 +268,7 @@ function Region(props) {
   var rows = [];
   for (var j = 0; j < ww.length; j++) {
     var x = ww[j];
-    rows.push(<tr key={j} className="border-b"><td className="p-1">{x.altitude_ft}'</td><td className="p-1">{x.wind_direction_deg}°</td><td className="p-1">{x.wind_speed_kts}</td><td className="p-1">{x.temperature_c}°</td></tr>);
+    rows.push(<tr key={j} className="border-b"><td className="p-1 w-1/4">{x.altitude_ft}'</td><td className="p-1 w-1/4">{x.wind_direction_deg}°</td><td className="p-1 w-1/4">{x.wind_speed_kts}</td><td className="p-1 w-1/4">{x.temperature_c}°</td></tr>);
   }
 
   var btns = [<button key="avg" onClick={function() { props.setS("avg"); }} className={"px-2 py-1 text-xs " + (s === "avg" ? "bg-black text-white" : "bg-gray-200")}>Avg</button>];
@@ -291,8 +291,8 @@ function Region(props) {
         </div>
         <p className="text-xs mb-2">{fc.status_reason}</p>
         <div className="flex gap-1 mb-2">{btns}</div>
-        <table className="w-full text-xs">
-          <thead><tr className="border-b"><th className="p-1">Alt</th><th className="p-1">Dir</th><th className="p-1">Spd</th><th className="p-1">Tmp</th></tr></thead>
+        <table className="w-full text-xs table-fixed">
+          <thead><tr className="border-b"><th className="p-1 text-left w-1/4">Alt</th><th className="p-1 text-left w-1/4">Dir</th><th className="p-1 text-left w-1/4">Spd</th><th className="p-1 text-left w-1/4">Tmp</th></tr></thead>
           <tbody>{rows}</tbody>
         </table>
       </div>
