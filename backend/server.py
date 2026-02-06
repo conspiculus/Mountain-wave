@@ -1,7 +1,10 @@
 from fastapi import FastAPI, APIRouter, HTTPException, Query
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
+try:
+    from motor.motor_asyncio import AsyncIOMotorClient
+except ImportError:
+    AsyncIOMotorClient = None
 import os
 import logging
 from pathlib import Path
@@ -20,7 +23,7 @@ client = None
 db = None
 try:
     mongo_url = os.environ.get('MONGO_URL')
-    if mongo_url:
+    if mongo_url and AsyncIOMotorClient:
         client = AsyncIOMotorClient(mongo_url)
         db = client[os.environ.get('DB_NAME', 'mountain_wave')]
 except Exception:

@@ -3,4 +3,3 @@ uvicorn[standard]==0.25.0
 python-dotenv==1.2.1
 pydantic==2.12.5
 httpx==0.28.1
-motor==3.3.1
