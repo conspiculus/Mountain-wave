@@ -1,378 +1,291 @@
-import requests
+"""
+Unit tests for mountain wave status logic.
+
+Tests the following rules (evaluated in order):
+  Danger:   >=30kts AND within 15 deg of west — mountain wave likely
+  Caution:  20-30kts AND within 30 deg of west — mountain wave possible
+  Caution:  >=30kts AND within 30 deg of west but outside 15 deg (fallthrough)
+  Caution:  >=40kts from any direction — high winds at mountaintop level
+  Safe:     everything else
+"""
 import sys
-from datetime import datetime
-import json
+import os
 
-class MountainWaveAPITester:
-    def __init__(self, base_url="https://alpineforecast.preview.emergentagent.com"):
-        self.base_url = base_url
-        self.tests_run = 0
-        self.tests_passed = 0
-        self.expected_regions = ["front_range", "central_mountains", "san_juan", "sangre_de_cristo"]
+# Add project root to path so we can import backend modules
+sys.path.insert(0, os.path.dirname(__file__))
 
-    def run_test(self, name, method, endpoint, expected_status, data=None, validate_func=None):
-        """Run a single API test"""
-        url = f"{self.base_url}/{endpoint}"
-        headers = {'Content-Type': 'application/json'}
+from backend.server import (
+    WindData,
+    calculate_mountain_wave_status,
+    interpolate_wind_at_altitude,
+    degrees_from_west,
+    ALTITUDE_LEVELS,
+    PEAK_ALTITUDE,
+    MW_SPEED_THRESHOLD,
+    MW_SPEED_TOLERANCE,
+    MW_HIGH_WIND_THRESHOLD,
+    MW_DIR_CAUTION,
+    MW_DIR_DANGER,
+)
 
-        self.tests_run += 1
-        print(f"\n🔍 Testing {name}...")
-        print(f"   URL: {url}")
-        
-        try:
-            if method == 'GET':
-                response = requests.get(url, headers=headers, timeout=30)
-            elif method == 'POST':
-                response = requests.post(url, json=data, headers=headers, timeout=30)
 
-            print(f"   Status Code: {response.status_code}")
-            
-            success = response.status_code == expected_status
-            response_data = {}
-            
-            if success:
-                try:
-                    response_data = response.json()
-                    print(f"   Response received: {len(str(response_data))} characters")
-                    
-                    # Run custom validation if provided
-                    if validate_func:
-                        validation_result = validate_func(response_data)
-                        if not validation_result:
-                            success = False
-                            print(f"   ❌ Validation failed")
-                        else:
-                            print(f"   ✅ Validation passed")
-                    
-                except Exception as e:
-                    print(f"   ⚠️  JSON parsing error: {e}")
-                    success = False
-            
-            if success:
-                self.tests_passed += 1
-                print(f"✅ {name} - PASSED")
-            else:
-                print(f"❌ {name} - FAILED (Expected {expected_status}, got {response.status_code})")
-                if response.text:
-                    print(f"   Error response: {response.text[:200]}...")
+def make_winds(target_speed_14k, direction):
+    """Helper: create WindData list at 9000, 12000, 18000 that interpolates to
+    exactly target_speed_14k at 14,000ft.  Interpolation ratio = 1/3.
+    We set 12k = target - 3, 18k = target + 6 so int(12k + 1/3 * 9) = target."""
+    speed_12k = max(0, target_speed_14k - 3)
+    speed_18k = target_speed_14k + 6
+    return [
+        WindData(altitude_ft=9000,  wind_speed_kts=max(0, speed_12k - 5), wind_direction_deg=direction),
+        WindData(altitude_ft=12000, wind_speed_kts=speed_12k, wind_direction_deg=direction),
+        WindData(altitude_ft=18000, wind_speed_kts=speed_18k, wind_direction_deg=direction),
+    ]
 
-            return success, response_data
 
-        except Exception as e:
-            print(f"❌ {name} - FAILED with error: {str(e)}")
-            return False, {}
+def check(label, winds, expected_status):
+    """Run calculate_mountain_wave_status and compare result to expected status."""
+    status, reason, speed_14k, dir_14k, mw_status = calculate_mountain_wave_status(winds)
+    passed = status == expected_status
+    mark = "PASS" if passed else "FAIL"
+    print(f"  [{mark}] {label}")
+    print(f"         14k: {speed_14k}kts @ {dir_14k} deg  ({degrees_from_west(dir_14k)} deg from west)")
+    print(f"         status={status}  mw={mw_status}")
+    if not passed:
+        print(f"         EXPECTED {expected_status}, GOT {status}")
+        print(f"         reason: {reason}")
+    return passed
 
-    def validate_mountain_wave_thresholds(self, data):
-        """Validate mountain wave thresholds response"""
-        print("   Validating mountain wave criteria...")
-        
-        # Check for mountain_wave_criteria
-        if 'mountain_wave_criteria' not in data:
-            print("   Missing 'mountain_wave_criteria' key")
-            return False
-        
-        criteria = data['mountain_wave_criteria']
-        
-        # Check required fields
-        required_fields = {
-            'interpolation_altitude': 14000,
-            'wind_speed_threshold': 25,
-            'speed_tolerance': 5,
-            'west_heading': 270,
-            'direction_caution_range': 30,
-            'direction_danger_range': 15
-        }
-        
-        for field, expected_value in required_fields.items():
-            if field not in criteria:
-                print(f"   Missing field: {field}")
-                return False
-            if criteria[field] != expected_value:
-                print(f"   Field {field}: expected {expected_value}, got {criteria[field]}")
-                return False
-        
-        # Check altitude levels
-        if 'altitude_levels' not in data:
-            print("   Missing 'altitude_levels' key")
-            return False
-        
-        expected_altitudes = [9000, 12000, 15000, 18000]
-        if data['altitude_levels'] != expected_altitudes:
-            print(f"   Altitude levels mismatch: expected {expected_altitudes}, got {data['altitude_levels']}")
-            return False
-        
-        # Check description
-        if 'description' not in data:
-            print("   Missing 'description' key")
-            return False
-        
-        description = data['description']
-        required_statuses = ['safe', 'caution', 'danger']
-        for status in required_statuses:
-            if status not in description:
-                print(f"   Missing status description: {status}")
-                return False
-        
-        print("   Mountain wave criteria validation passed")
-        return True
 
-    def validate_interpolation_logic(self, data, region_id):
-        """Validate that wind interpolation at 14,000ft is working correctly"""
-        print(f"   Validating wind interpolation for {region_id}...")
-        
-        if 'forecasts' not in data:
-            print("   Missing forecasts")
-            return False
-        
-        forecasts = data['forecasts']
-        
-        for i, day in enumerate(forecasts):
-            if 'winds' not in day:
-                print(f"   Day {i} missing winds data")
-                return False
-            
-            winds = day['winds']
-            
-            # Check that we have 12,000ft and 15,000ft data for interpolation
-            altitudes = [w['altitude_ft'] for w in winds]
-            if 12000 not in altitudes or 15000 not in altitudes:
-                print(f"   Day {i} missing required altitudes for interpolation (12,000ft and 15,000ft)")
-                return False
-            
-            # Get wind data at 12k and 15k
-            wind_12k = next(w for w in winds if w['altitude_ft'] == 12000)
-            wind_15k = next(w for w in winds if w['altitude_ft'] == 15000)
-            
-            # Calculate expected interpolated values at 14,000ft
-            # 14,000 is 2/3 of the way from 12,000 to 15,000
-            ratio = (14000 - 12000) / (15000 - 12000)  # Should be 2/3 = 0.667
-            
-            expected_speed = wind_12k['wind_speed_kts'] + ratio * (wind_15k['wind_speed_kts'] - wind_12k['wind_speed_kts'])
-            
-            # Direction interpolation (handle wraparound)
-            dir1 = wind_12k['wind_direction_deg']
-            dir2 = wind_15k['wind_direction_deg']
-            diff = dir2 - dir1
-            if diff > 180:
-                diff -= 360
-            elif diff < -180:
-                diff += 360
-            expected_dir = (dir1 + ratio * diff) % 360
-            
-            print(f"   Day {i}: 12k={wind_12k['wind_speed_kts']}kts@{wind_12k['wind_direction_deg']}°, "
-                  f"15k={wind_15k['wind_speed_kts']}kts@{wind_15k['wind_direction_deg']}°")
-            print(f"   Expected 14k interpolation: ~{expected_speed:.1f}kts@{expected_dir:.0f}°")
-            
-            # Check if status reason mentions interpolated values (should contain wind info at 14,000ft)
-            if 'status_reason' in day and '14,000ft' in day['status_reason']:
-                print(f"   Status reason includes 14,000ft interpolation: {day['status_reason']}")
-            else:
-                print(f"   Warning: Status reason may not include 14,000ft interpolation")
-        
-        print(f"   Interpolation validation passed for {region_id}")
-        return True
+def test_danger_cases():
+    """Danger: >=30kts AND within 15 deg of west"""
+    print("\n--- DANGER cases (>=30kts AND within 15 deg of west) ---")
+    results = []
 
-    def validate_mountain_wave_status_logic(self, data, region_id):
-        """Validate mountain wave status calculation logic"""
-        print(f"   Validating mountain wave status logic for {region_id}...")
-        
-        if 'forecasts' not in data:
-            print("   Missing forecasts")
-            return False
-        
-        forecasts = data['forecasts']
-        
-        for i, day in enumerate(forecasts):
-            status = day.get('status')
-            reason = day.get('status_reason', '')
-            mountain_wave = day.get('mountain_wave', '')
-            
-            print(f"   Day {i}: Status={status}, MW={mountain_wave}")
-            print(f"   Reason: {reason}")
-            
-            # Validate status is one of expected values
-            if status not in ['safe', 'caution', 'danger']:
-                print(f"   Day {i} invalid status: {status}")
-                return False
-            
-            # Check that mountain wave field exists and has reasonable values
-            expected_mw_values = ['None expected', 'Unlikely - winds not westerly', 'Moderate - possible', 'Strong - likely severe']
-            if mountain_wave not in expected_mw_values:
-                print(f"   Day {i} unexpected mountain wave value: {mountain_wave}")
-                # Don't fail, just warn
-                print(f"   Warning: Mountain wave value '{mountain_wave}' not in expected list")
-            
-            # Validate status reason contains wind information at 14,000ft
-            if '14,000ft' not in reason:
-                print(f"   Day {i} status reason doesn't mention 14,000ft interpolation")
-                return False
-            
-            # Extract wind info from reason if possible
-            if 'kts from' in reason and '° at 14,000ft' in reason:
-                print(f"   Day {i} status reason includes interpolated wind data")
-            
-        print(f"   Mountain wave status logic validation passed for {region_id}")
-        return True
+    results.append(check(
+        "35kts due west (270)",
+        make_winds(35, 270), "danger"))
 
-    def test_mountain_wave_thresholds(self):
-        """Test mountain wave thresholds endpoint"""
-        return self.run_test(
-            "Mountain Wave Thresholds",
-            "GET",
-            "api/thresholds",
-            200,
-            validate_func=self.validate_mountain_wave_thresholds
-        )
+    results.append(check(
+        "40kts at 260 deg (10 from west)",
+        make_winds(40, 260), "danger"))
 
-    def test_wind_interpolation_all_regions(self):
-        """Test wind interpolation at 14,000ft for all regions"""
-        results = []
-        for region_id in self.expected_regions:
-            success, data = self.run_test(
-                f"Wind Interpolation - {region_id}",
-                "GET",
-                f"api/forecast/{region_id}",
-                200,
-                validate_func=lambda data, rid=region_id: self.validate_interpolation_logic(data, rid)
-            )
-            results.append(success)
-        return all(results)
+    results.append(check(
+        "30kts at 280 deg (10 from west, threshold)",
+        make_winds(30, 280), "danger"))
 
-    def test_mountain_wave_status_all_regions(self):
-        """Test mountain wave status calculation for all regions"""
-        results = []
-        for region_id in self.expected_regions:
-            success, data = self.run_test(
-                f"Mountain Wave Status Logic - {region_id}",
-                "GET",
-                f"api/forecast/{region_id}",
-                200,
-                validate_func=lambda data, rid=region_id: self.validate_mountain_wave_status_logic(data, rid)
-            )
-            results.append(success)
-        return all(results)
+    return results
 
-    def analyze_sample_forecast_data(self):
-        """Analyze a sample forecast to understand the mountain wave logic"""
-        print("\n🔍 Analyzing Sample Forecast Data...")
-        
-        try:
-            # Get forecast for front range
-            url = f"{self.base_url}/api/forecast/front_range"
-            response = requests.get(url, timeout=30)
-            
-            if response.status_code == 200:
-                data = response.json()
-                forecasts = data.get('forecasts', [])
-                
-                print(f"   Found {len(forecasts)} days of forecast data")
-                
-                for i, day in enumerate(forecasts[:2]):  # Analyze first 2 days
-                    print(f"\n   Day {i} ({day.get('day_name', 'Unknown')}):")
-                    print(f"   Status: {day.get('status')} - {day.get('status_reason', 'No reason')}")
-                    print(f"   Mountain Wave: {day.get('mountain_wave', 'Not specified')}")
-                    
-                    winds = day.get('winds', [])
-                    print(f"   Winds aloft data:")
-                    for w in winds:
-                        print(f"     {w['altitude_ft']:,}ft: {w['wind_speed_kts']}kts @ {w['wind_direction_deg']}°")
-                    
-                    # Calculate degrees from west for analysis
-                    if len(winds) >= 2:
-                        # Find 12k and 15k winds for interpolation analysis
-                        wind_12k = next((w for w in winds if w['altitude_ft'] == 12000), None)
-                        wind_15k = next((w for w in winds if w['altitude_ft'] == 15000), None)
-                        
-                        if wind_12k and wind_15k:
-                            # Interpolate at 14,000ft
-                            ratio = (14000 - 12000) / (15000 - 12000)
-                            interp_speed = wind_12k['wind_speed_kts'] + ratio * (wind_15k['wind_speed_kts'] - wind_12k['wind_speed_kts'])
-                            
-                            dir1 = wind_12k['wind_direction_deg']
-                            dir2 = wind_15k['wind_direction_deg']
-                            diff = dir2 - dir1
-                            if diff > 180:
-                                diff -= 360
-                            elif diff < -180:
-                                diff += 360
-                            interp_dir = (dir1 + ratio * diff) % 360
-                            
-                            # Calculate degrees from west (270°)
-                            deg_from_west = abs(interp_dir - 270)
-                            if deg_from_west > 180:
-                                deg_from_west = 360 - deg_from_west
-                            
-                            print(f"   Interpolated 14,000ft: {interp_speed:.1f}kts @ {interp_dir:.0f}° ({deg_from_west:.0f}° from west)")
-                            
-                            # Analyze status logic
-                            is_westerly_caution = deg_from_west <= 30  # Within 30° of west
-                            is_westerly_danger = deg_from_west <= 15   # Within 15° of west
-                            
-                            print(f"   Analysis:")
-                            print(f"     Speed >= 30kts: {interp_speed >= 30}")
-                            print(f"     Speed 20-30kts: {20 <= interp_speed <= 30}")
-                            print(f"     Speed < 25kts: {interp_speed < 25}")
-                            print(f"     Within 15° of west (danger): {is_westerly_danger}")
-                            print(f"     Within 30° of west (caution): {is_westerly_caution}")
-                            
-                            # Predict expected status
-                            if interp_speed >= 30 and is_westerly_danger:
-                                expected_status = "danger"
-                            elif interp_speed >= 20 and interp_speed <= 30 and is_westerly_caution:
-                                expected_status = "caution"
-                            else:
-                                expected_status = "safe"
-                            
-                            actual_status = day.get('status')
-                            print(f"     Expected status: {expected_status}")
-                            print(f"     Actual status: {actual_status}")
-                            print(f"     Status match: {expected_status == actual_status}")
-                
-                return True
-            else:
-                print(f"   Failed to get forecast data: {response.status_code}")
-                return False
-                
-        except Exception as e:
-            print(f"   Error analyzing forecast data: {e}")
-            return False
+
+def test_caution_mountain_wave_possible():
+    """Caution: 20-30kts AND within 30 deg of west — mountain wave possible"""
+    print("\n--- CAUTION cases (20-30kts AND within 30 deg of west) ---")
+    results = []
+
+    results.append(check(
+        "25kts due west (270)",
+        make_winds(25, 270), "caution"))
+
+    results.append(check(
+        "22kts at 255 deg (15 from west)",
+        make_winds(22, 255), "caution"))
+
+    results.append(check(
+        "28kts at 295 deg (25 from west)",
+        make_winds(28, 295), "caution"))
+
+    return results
+
+
+def test_caution_fallthrough():
+    """Caution fallthrough: >=30kts AND within 30 deg of west but outside 15 deg"""
+    print("\n--- CAUTION fallthrough (>=30kts, 16-30 deg from west) ---")
+    results = []
+
+    results.append(check(
+        "35kts at 250 deg (20 from west)",
+        make_winds(35, 250), "caution"))
+
+    results.append(check(
+        "32kts at 295 deg (25 from west)",
+        make_winds(32, 295), "caution"))
+
+    # also >=40 but westerly rule takes precedence
+    results.append(check(
+        "45kts at 245 deg (25 from west, westerly takes precedence)",
+        make_winds(45, 245), "caution"))
+
+    return results
+
+
+def test_caution_high_winds():
+    """Caution: >=40kts from any direction — high winds at mountaintop level"""
+    print("\n--- CAUTION high winds (>=40kts, non-westerly) ---")
+    results = []
+
+    results.append(check(
+        "45kts from north (360 deg)",
+        make_winds(45, 360), "caution"))
+
+    results.append(check(
+        "42kts from south (180 deg)",
+        make_winds(42, 180), "caution"))
+
+    results.append(check(
+        "50kts from east (90 deg)",
+        make_winds(50, 90), "caution"))
+
+    results.append(check(
+        "40kts at 230 deg (40 from west)",
+        make_winds(40, 230), "caution"))
+
+    return results
+
+
+def test_safe_cases():
+    """Safe: everything else"""
+    print("\n--- SAFE cases ---")
+    results = []
+
+    results.append(check(
+        "10kts due west (too light)",
+        make_winds(10, 270), "safe"))
+
+    results.append(check(
+        "15kts due west (light)",
+        make_winds(15, 270), "safe"))
+
+    results.append(check(
+        "35kts from north (not westerly, under 40)",
+        make_winds(35, 360), "safe"))
+
+    results.append(check(
+        "25kts from east (not westerly)",
+        make_winds(25, 90), "safe"))
+
+    results.append(check(
+        "0kts calm",
+        make_winds(0, 0), "safe"))
+
+    results.append(check(
+        "19kts due west (just below caution threshold)",
+        make_winds(19, 270), "safe"))
+
+    results.append(check(
+        "30kts at 310 deg (outside 30 deg zone, under 40)",
+        make_winds(30, 310), "safe"))
+
+    return results
+
+
+def test_boundary_conditions():
+    """Edge cases at exact thresholds"""
+    print("\n--- BOUNDARY cases ---")
+    results = []
+
+    results.append(check(
+        "20kts at 300 deg (exactly 30 from west, exactly 20kts)",
+        make_winds(20, 300), "caution"))
+
+    results.append(check(
+        "30kts at 285 deg (exactly 15 from west, exactly 30kts)",
+        make_winds(30, 285), "danger"))
+
+    results.append(check(
+        "40kts from north (exactly 40, non-westerly)",
+        make_winds(40, 360), "caution"))
+
+    results.append(check(
+        "39kts from north (just below 40, non-westerly)",
+        make_winds(39, 360), "safe"))
+
+    return results
+
+
+def test_interpolation():
+    """Verify interpolation at 14,000ft between 12,000 and 18,000"""
+    print("\n--- INTERPOLATION checks ---")
+    results = []
+
+    # make_winds(30, 270) -> 12k=27, 18k=36 -> 14k = 27 + (1/3)*9 = 30
+    winds = make_winds(30, 270)
+    speed, direction = interpolate_wind_at_altitude(winds, PEAK_ALTITUDE)
+    passed = speed == 30
+    mark = "PASS" if passed else "FAIL"
+    print(f"  [{mark}] Speed interpolation: 12k=27, 18k=36 -> 14k={speed} (expected 30)")
+    results.append(passed)
+
+    # Direction interpolation with raw WindData: 12k=260, 18k=280 -> 14k ~266
+    winds = [
+        WindData(altitude_ft=9000,  wind_speed_kts=20, wind_direction_deg=250),
+        WindData(altitude_ft=12000, wind_speed_kts=25, wind_direction_deg=260),
+        WindData(altitude_ft=18000, wind_speed_kts=25, wind_direction_deg=280),
+    ]
+    speed, direction = interpolate_wind_at_altitude(winds, PEAK_ALTITUDE)
+    expected_dir = 260 + (14000 - 12000) / (18000 - 12000) * (280 - 260)  # 266.67
+    passed = abs(direction - int(expected_dir)) <= 1
+    mark = "PASS" if passed else "FAIL"
+    print(f"  [{mark}] Direction interpolation: 12k=260, 18k=280 -> 14k={direction} (expected ~{int(expected_dir)})")
+    results.append(passed)
+
+    return results
+
+
+def test_degrees_from_west():
+    """Verify degrees_from_west helper"""
+    print("\n--- DEGREES FROM WEST checks ---")
+    results = []
+
+    cases = [
+        (270, 0, "due west"),
+        (285, 15, "285 deg"),
+        (255, 15, "255 deg"),
+        (300, 30, "300 deg"),
+        (240, 30, "240 deg"),
+        (360, 90, "north"),
+        (180, 90, "south"),
+        (90, 180, "east"),
+    ]
+    for direction, expected, label in cases:
+        result = degrees_from_west(direction)
+        passed = result == expected
+        mark = "PASS" if passed else "FAIL"
+        print(f"  [{mark}] {label} ({direction} deg) -> {result} deg from west (expected {expected})")
+        results.append(passed)
+
+    return results
+
 
 def main():
-    print("🏔️  Colorado Mountain Flying Forecast - Mountain Wave Logic Test Suite")
-    print("=" * 80)
-    
-    tester = MountainWaveAPITester()
-    
-    # Analyze sample data first
-    tester.analyze_sample_forecast_data()
-    
-    # Run specific mountain wave tests
-    tests = [
-        tester.test_mountain_wave_thresholds,
-        tester.test_wind_interpolation_all_regions,
-        tester.test_mountain_wave_status_all_regions
-    ]
-    
-    for test in tests:
-        try:
-            test()
-        except Exception as e:
-            print(f"❌ Test failed with exception: {e}")
-            tester.tests_run += 1
-    
-    # Print final results
-    print("\n" + "=" * 80)
-    print(f"📊 MOUNTAIN WAVE LOGIC TEST RESULTS")
-    print(f"Tests Run: {tester.tests_run}")
-    print(f"Tests Passed: {tester.tests_passed}")
-    print(f"Success Rate: {(tester.tests_passed/tester.tests_run*100):.1f}%")
-    
-    if tester.tests_passed == tester.tests_run:
-        print("🎉 ALL MOUNTAIN WAVE TESTS PASSED!")
+    print("Mountain Wave Status Logic — Unit Tests")
+    print("=" * 60)
+    print(f"Thresholds: speed={MW_SPEED_THRESHOLD}kts ±{MW_SPEED_TOLERANCE}, "
+          f"high_wind={MW_HIGH_WIND_THRESHOLD}kts, "
+          f"dir_caution={MW_DIR_CAUTION} deg, dir_danger={MW_DIR_DANGER} deg")
+
+    all_results = []
+    all_results.extend(test_degrees_from_west())
+    all_results.extend(test_interpolation())
+    all_results.extend(test_danger_cases())
+    all_results.extend(test_caution_mountain_wave_possible())
+    all_results.extend(test_caution_fallthrough())
+    all_results.extend(test_caution_high_winds())
+    all_results.extend(test_safe_cases())
+    all_results.extend(test_boundary_conditions())
+
+    total = len(all_results)
+    passed = sum(1 for r in all_results if r)
+    failed = total - passed
+
+    print("\n" + "=" * 60)
+    print(f"RESULTS: {passed}/{total} passed, {failed} failed")
+
+    if failed == 0:
+        print("ALL TESTS PASSED")
         return 0
     else:
-        print("⚠️  SOME MOUNTAIN WAVE TESTS FAILED")
+        print("SOME TESTS FAILED")
         return 1
+
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -82,6 +82,7 @@ WEST_HEADING = 270  # degrees - true west
 # Wind speed thresholds at 14,000ft
 MW_SPEED_THRESHOLD = 25  # kts - mountain wave formation threshold
 MW_SPEED_TOLERANCE = 5   # kts - tolerance for caution zone (25 ± 5 = 20-30 kts)
+MW_HIGH_WIND_THRESHOLD = 40  # kts - high winds caution regardless of direction
 
 # Direction thresholds (degrees from west)
 MW_DIR_CAUTION = 30   # within 30° of west = caution zone
@@ -186,33 +187,31 @@ def degrees_from_west(direction: int) -> int:
 def calculate_mountain_wave_status(winds: List[WindData]) -> tuple:
     """
     Calculate mountain wave risk based on interpolated winds at 14,000ft.
-    
-    Mountain wave forms when:
-    - Wind speed at peak height (14,000ft) is >25kts
-    - Wind is from the west (270°)
-    
-    Status logic:
-    - GREEN (safe): <25kts OR winds from north/south (far from west)
-    - AMBER (caution): 20-30kts (25±5) AND near-west heading (within 30°)
-    - RED (danger): >30kts AND close to west heading (within 15°)
+
+    Status logic (evaluated in order):
+    - DANGER: >=30kts AND within 15° of west — mountain wave likely
+    - CAUTION: 20-30kts AND within 30° of west — mountain wave possible
+    - CAUTION: >=30kts AND within 30° of west but outside 15° (fallthrough)
+    - CAUTION: >=40kts from any direction — high winds at mountaintop level
+    - SAFE: everything else
     """
     # Interpolate wind at 14,000ft (peak height)
     speed_14k, dir_14k = interpolate_wind_at_altitude(winds, PEAK_ALTITUDE)
-    
+
     # Calculate degrees from west
     deg_from_west = degrees_from_west(dir_14k)
-    
+
     # Determine if wind is from westerly direction
     is_westerly = deg_from_west <= MW_DIR_CAUTION  # Within 30° of west
     is_very_westerly = deg_from_west <= MW_DIR_DANGER  # Within 15° of west
-    
+
     # Speed thresholds
     speed_low = MW_SPEED_THRESHOLD - MW_SPEED_TOLERANCE  # 20 kts
     speed_high = MW_SPEED_THRESHOLD + MW_SPEED_TOLERANCE  # 30 kts
-    
+
     # Mountain wave status determination
     mw_status = "None expected"
-    
+
     if speed_14k >= speed_high and is_very_westerly:
         # RED: Strong westerly winds - high mountain wave risk
         status = "danger"
@@ -220,11 +219,17 @@ def calculate_mountain_wave_status(winds: List[WindData]) -> tuple:
         mw_status = "Strong - likely severe"
     elif speed_14k >= speed_low and is_westerly:
         # AMBER: Moderate westerly winds - possible mountain wave
+        # Also catches >=30kts within 30° but outside 15° (fallthrough)
         status = "caution"
         reason = f"Mountain wave possible: {speed_14k}kts from {dir_14k}° at 14,000ft"
         mw_status = "Moderate - possible"
+    elif speed_14k >= MW_HIGH_WIND_THRESHOLD:
+        # AMBER: Very high winds from any direction at mountaintop level
+        status = "caution"
+        reason = f"High winds at mountaintop level: {speed_14k}kts from {dir_14k}° at 14,000ft"
+        mw_status = "Unlikely - but high winds at mountaintop"
     else:
-        # GREEN: Either low winds or not westerly
+        # GREEN: Low/moderate winds, not westerly
         status = "safe"
         if speed_14k < speed_low:
             reason = f"Light winds ({speed_14k}kts at 14,000ft)"
@@ -232,7 +237,7 @@ def calculate_mountain_wave_status(winds: List[WindData]) -> tuple:
         else:
             reason = f"Winds from {dir_14k}° (not westerly), {speed_14k}kts at 14,000ft"
             mw_status = "Unlikely - winds not westerly"
-    
+
     return status, reason, speed_14k, dir_14k, mw_status
 
 
