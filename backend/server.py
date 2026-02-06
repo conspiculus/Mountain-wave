@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter, HTTPException
+from fastapi import FastAPI, APIRouter, HTTPException, Query
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -242,8 +242,8 @@ def calculate_safety_status(winds: List[WindData], max_gust: Optional[int] = Non
     return status, reason, mw_status
 
 
-async def fetch_winds_aloft_6hr(stations: List[str]) -> Dict[str, Any]:
-    """Fetch 6-hour winds aloft forecast from Aviation Weather Center"""
+async def fetch_winds_aloft(stations: List[str], fcst: str = "06") -> Dict[str, Any]:
+    """Fetch winds aloft forecast from Aviation Weather Center"""
     result = {
         "raw_text": "",
         "data_time": "",
@@ -259,7 +259,7 @@ async def fetch_winds_aloft_6hr(stations: List[str]) -> Dict[str, Any]:
             params = {
                 "region": "all",
                 "level": "low",
-                "fcst": "06"
+                "fcst": fcst
             }
             
             response = await http_client.get(url, params=params, headers=headers)
@@ -286,7 +286,7 @@ async def fetch_winds_aloft_6hr(stations: List[str]) -> Dict[str, Any]:
                 
                 # Parse station data
                 result["stations"] = parse_winds_aloft_text(raw_text, stations)
-                logger.info(f"Fetched 6hr winds aloft: {list(result['stations'].keys())}")
+                logger.info(f"Fetched {fcst}hr winds aloft: {list(result['stations'].keys())}")
             else:
                 logger.warning(f"Winds aloft API returned status {response.status_code}")
                     
@@ -679,8 +679,8 @@ def create_winds_from_live_data(station_data: Dict, station_id: str) -> tuple:
     return winds, raw_line
 
 
-async def generate_today_forecast(region_id: str, region_data: dict) -> RegionForecast:
-    """Generate TODAY's forecast using LIVE 6hr data from Aviation Weather Center"""
+async def generate_today_forecast(region_id: str, region_data: dict, fcst: str = "06") -> RegionForecast:
+    """Generate TODAY's forecast using LIVE winds aloft data from Aviation Weather Center"""
     
     today = datetime.now(timezone.utc)
     stations = region_data["stations"]
@@ -690,7 +690,7 @@ async def generate_today_forecast(region_id: str, region_data: dict) -> RegionFo
     fb_stations = list(set([s.get("fb_station", s["id"]) for s in stations]))
     
     # Fetch live 6hr winds aloft data for ALL stations
-    live_data = await fetch_winds_aloft_6hr(ALL_FB_STATIONS)
+    live_data = await fetch_winds_aloft(ALL_FB_STATIONS, fcst=fcst)
     
     raw_text = live_data.get("raw_text", "No data received")
     data_time = live_data.get("data_time", "Unknown")
@@ -796,15 +796,18 @@ async def get_regions():
 
 
 @api_router.get("/forecast/{region_id}")
-async def get_region_forecast(region_id: str):
-    """Get TODAY's forecast for a specific region using LIVE 6hr winds aloft data"""
+async def get_region_forecast(
+    region_id: str,
+    fcst: str = Query(default="06", pattern="^(06|12|24)$")
+):
+    """Get forecast for a specific region using LIVE winds aloft data"""
     if region_id not in COLORADO_REGIONS:
         raise HTTPException(status_code=404, detail=f"Region {region_id} not found")
-    
+
     region_data = COLORADO_REGIONS[region_id]
-    
-    # Generate today's forecast using live 6hr data
-    forecast = await generate_today_forecast(region_id, region_data)
+
+    # Generate forecast using live data for requested period
+    forecast = await generate_today_forecast(region_id, region_data, fcst=fcst)
     
     return forecast.model_dump()
 
