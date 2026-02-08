@@ -358,8 +358,12 @@ def compute_daily_summaries(hourly: List[HourlyWind]) -> List[DaySummary]:
             days[date_str] = []
         days[date_str].append(h)
 
+    today_str = datetime.now(MOUNTAIN_TZ).strftime("%Y-%m-%d")
+
     summaries = []
     for date_str in sorted(days.keys()):
+        if date_str < today_str:
+            continue
         candidates = days[date_str]
 
         # Count hours at each status level
