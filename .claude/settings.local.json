@@ -23,7 +23,13 @@
       "WebFetch(domain:api.open-meteo.com)",
       "Bash(taskkill:*)",
       "WebFetch(domain:open-meteo.com)",
-      "Bash(timeout:*)"
+      "Bash(timeout:*)",
+      "WebSearch",
+      "Bash(git checkout:*)",
+      "Bash(git merge:*)",
+      "Bash(git stash:*)",
+      "Bash(git pull:*)",
+      "Bash(netstat:*)"
     ]
   }
 }

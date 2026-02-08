@@ -4,3 +4,4 @@ python-dotenv==1.2.1
 pydantic==2.12.5
 httpx==0.28.1
 asyncpg==0.30.0
+aiosqlite==0.20.0
