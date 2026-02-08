@@ -1,116 +1,43 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
+import { BrowserRouter, Routes, Route, useParams } from "react-router-dom";
 import axios from "axios";
 
 var API = process.env.REACT_APP_BACKEND_URL + "/api";
-
-// FB winds are issued ~4x daily: 00Z, 06Z, 12Z, 18Z
-// Check every 5 minutes for new data
 var POLL_INTERVAL = 5 * 60 * 1000; // 5 minutes
 
-function isDst() {
-  var m = new Date().getMonth();
-  return m >= 2 && m <= 10;
-}
-
-function zuluToMountain(validTime) {
-  var vh = parseInt((validTime || "").substring(2, 4), 10) || 0;
-  var dst = isDst();
-  var lh = vh - (dst ? 6 : 7);
-  if (lh < 0) lh += 24;
-  var lt = (lh % 12 || 12) + ":00 " + (lh >= 12 ? "PM" : "AM") + " " + (dst ? "MDT" : "MST");
-  return lt;
-}
-
-function zuluHourToLocal(zh) {
-  var dst = isDst();
-  var lh = zh - (dst ? 6 : 7);
-  if (lh < 0) lh += 24;
-  return (lh % 12 || 12) + ":00 " + (lh >= 12 ? "PM" : "AM");
-}
-
-function formatUseTime(useTime) {
-  // useTime format: "1400-2100Z"
-  if (!useTime || useTime === "Unknown") return "";
-  var clean = useTime.replace("Z", "");
-  var parts = clean.split("-");
-  if (parts.length !== 2) return "";
-  var startZ = parseInt(parts[0].substring(0, 2), 10);
-  var endZ = parseInt(parts[1].substring(0, 2), 10);
-  var dst = isDst();
-  var tz = dst ? "MDT" : "MST";
-  return "For Use " + zuluHourToLocal(startZ) + " - " + zuluHourToLocal(endZ) + " " + tz + " (" + useTime + ")";
-}
-
 function App() {
-  var [d1, setD1] = useState(null);
-  var [d2, setD2] = useState(null);
-  var [d3, setD3] = useState(null);
-  var [d1_12, setD1_12] = useState(null);
-  var [d2_12, setD2_12] = useState(null);
-  var [d3_12, setD3_12] = useState(null);
-  var [d1_24, setD1_24] = useState(null);
-  var [d2_24, setD2_24] = useState(null);
-  var [d3_24, setD3_24] = useState(null);
-  var [s1, setS1] = useState("avg");
-  var [s2, setS2] = useState("avg");
-  var [s3, setS3] = useState("avg");
-  var [s1_12, setS1_12] = useState("avg");
-  var [s2_12, setS2_12] = useState("avg");
-  var [s3_12, setS3_12] = useState("avg");
-  var [s1_24, setS1_24] = useState("avg");
-  var [s2_24, setS2_24] = useState("avg");
-  var [s3_24, setS3_24] = useState("avg");
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<MainView />} />
+        <Route path="/day/:date" element={<DayDetail />} />
+      </Routes>
+    </BrowserRouter>
+  );
+}
+
+
+function MainView() {
+  var [forecast, setForecast] = useState(null);
+  var [selectedPoint, setSelectedPoint] = useState("avg");
   var [lastUpdate, setLastUpdate] = useState(null);
-  var [nextCheck, setNextCheck] = useState(null);
-  var currentValidTime = useRef(null);
 
-  function fetchAll() {
-    Promise.all([
-      axios.get(API + "/forecast/front_range?fcst=06"),
-      axios.get(API + "/forecast/central_mountains?fcst=06"),
-      axios.get(API + "/forecast/san_juan?fcst=06"),
-      axios.get(API + "/forecast/front_range?fcst=12"),
-      axios.get(API + "/forecast/central_mountains?fcst=12"),
-      axios.get(API + "/forecast/san_juan?fcst=12"),
-      axios.get(API + "/forecast/front_range?fcst=24"),
-      axios.get(API + "/forecast/central_mountains?fcst=24"),
-      axios.get(API + "/forecast/san_juan?fcst=24")
-    ]).then(function(r) {
-      var newValidTime = r[0].data.forecast.valid_time;
-
-      // Check if data actually changed
-      if (currentValidTime.current && currentValidTime.current !== newValidTime) {
-        console.log("New forecast data available:", newValidTime);
-      }
-
-      currentValidTime.current = newValidTime;
-      setD1(r[0].data);
-      setD2(r[1].data);
-      setD3(r[2].data);
-      setD1_12(r[3].data);
-      setD2_12(r[4].data);
-      setD3_12(r[5].data);
-      setD1_24(r[6].data);
-      setD2_24(r[7].data);
-      setD3_24(r[8].data);
+  function fetchForecast() {
+    axios.get(API + "/forecast").then(function(r) {
+      setForecast(r.data);
       setLastUpdate(new Date());
-      setNextCheck(new Date(Date.now() + POLL_INTERVAL));
+    }).catch(function(e) {
+      console.error("Fetch error:", e);
     });
   }
 
   useEffect(function() {
-    fetchAll();
-
-    // Set up polling interval
-    var interval = setInterval(function() {
-      console.log("Checking for new forecast data...");
-      fetchAll();
-    }, POLL_INTERVAL);
-
+    fetchForecast();
+    var interval = setInterval(fetchForecast, POLL_INTERVAL);
     return function() { clearInterval(interval); };
   }, []);
 
-  if (!d1 || !d2 || !d3 || !d1_12 || !d2_12 || !d3_12 || !d1_24 || !d2_24 || !d3_24) return (
+  if (!forecast) return (
     <div style={{minHeight:"100vh",display:"flex",alignItems:"center",justifyContent:"center",background:"#F8FAFC"}}>
       <style>{`
         .mw-loader{display:flex;flex-direction:column;align-items:center;gap:16px}
@@ -148,28 +75,8 @@ function App() {
     </div>
   );
 
-  var f = d1.forecast;
-  var m = new Date().getMonth();
-  var dst = m >= 2 && m <= 10;
-
-  // Calculate next forecast time (FB winds issued ~00Z, 06Z, 12Z, 18Z)
-  var dataHour = parseInt((f.data_time || "").substring(2, 4), 10) || 0;
-  var nextFcstHour = (Math.floor(dataHour / 6) + 1) * 6;
-  if (nextFcstHour >= 24) nextFcstHour = 0;
-  var nextFcstLocal = nextFcstHour - (dst ? 6 : 7);
-  if (nextFcstLocal < 0) nextFcstLocal += 24;
-  var nextFcstStr = (nextFcstLocal % 12 || 12) + ":00 " + (nextFcstLocal >= 12 ? "PM" : "AM");
-
-  // Format last update time
   var lastUpdateStr = lastUpdate ? lastUpdate.toLocaleTimeString() : "";
-
-  // Valid times and use times for each section
-  var valid6 = zuluToMountain(f.valid_time);
-  var valid12 = zuluToMountain(d1_12.forecast.valid_time);
-  var valid24 = zuluToMountain(d1_24.forecast.valid_time);
-  var use6 = formatUseTime(f.use_time);
-  var use12 = formatUseTime(d1_12.forecast.use_time);
-  var use24 = formatUseTime(d1_24.forecast.use_time);
+  var points = forecast.points || [];
 
   return (
     <div className="min-h-screen bg-slate-100">
@@ -177,123 +84,251 @@ function App() {
         <div className="flex justify-between items-start">
           <div>
             <h1 className="font-bold text-xl uppercase">Colorado Mountain Flying</h1>
-            <p className="text-sm text-slate-500">{f.date}</p>
+            <p className="text-sm text-slate-500">Front Range — 600 hPa (~14,250 ft)</p>
           </div>
           <div className="text-right text-xs text-slate-500">
-            <p>Auto-refresh: ON (every 5 min)</p>
+            <p>Data: Open-Meteo hourly forecast</p>
             <p>Last check: {lastUpdateStr}</p>
-            <p>Next forecast ~{nextFcstStr} {dst ? "MDT" : "MST"}</p>
-            <button onClick={fetchAll} className="mt-1 px-3 py-1 bg-slate-200 hover:bg-slate-300 text-slate-700">Refresh Now</button>
+            <p>Auto-refresh every 5 min</p>
+            <button onClick={fetchForecast} className="mt-1 px-3 py-1 bg-slate-200 hover:bg-slate-300 text-slate-700">Refresh Now</button>
           </div>
         </div>
       </header>
+
       <main className="p-4">
-        <section className="mb-6">
-          <div className="flex items-baseline gap-3 mb-2">
-            <h2 className="font-bold text-lg">6-Hour Forecast</h2>
-            <span className="text-sm text-slate-500">Valid Until {valid6} ({f.valid_time}) • {use6}</span>
-          </div>
-          <div className="grid md:grid-cols-3 gap-4">
-            <Region d={d1} s={s1} setS={setS1} />
-            <Region d={d2} s={s2} setS={setS2} />
-            <Region d={d3} s={s3} setS={setS3} />
-          </div>
-        </section>
-        <section className="mb-6">
-          <div className="flex items-baseline gap-3 mb-2">
-            <h2 className="font-bold text-lg">12-Hour Outlook</h2>
-            <span className="text-sm text-slate-500">Valid Until {valid12} ({d1_12.forecast.valid_time}) • {use12}</span>
-          </div>
-          <div className="grid md:grid-cols-3 gap-4">
-            <Region d={d1_12} s={s1_12} setS={setS1_12} />
-            <Region d={d2_12} s={s2_12} setS={setS2_12} />
-            <Region d={d3_12} s={s3_12} setS={setS3_12} />
-          </div>
-        </section>
-        <section className="mb-6">
-          <div className="flex items-baseline gap-3 mb-2">
-            <h2 className="font-bold text-lg">24-Hour Outlook</h2>
-            <span className="text-sm text-slate-500">Valid Until {valid24} ({d1_24.forecast.valid_time}) • {use24}</span>
-          </div>
-          <div className="grid md:grid-cols-3 gap-4">
-            <Region d={d1_24} s={s1_24} setS={setS1_24} />
-            <Region d={d2_24} s={s2_24} setS={setS2_24} />
-            <Region d={d3_24} s={s3_24} setS={setS3_24} />
-          </div>
-        </section>
+        {/* Point selector */}
+        <div className="flex gap-1 mb-4 flex-wrap">
+          <button
+            onClick={function() { setSelectedPoint("avg"); }}
+            className={"px-3 py-1 text-xs font-bold " + (selectedPoint === "avg" ? "bg-black text-white" : "bg-gray-200 hover:bg-gray-300")}
+          >Avg</button>
+          {points.map(function(p) {
+            return (
+              <button
+                key={p.id}
+                onClick={function() { setSelectedPoint(p.id); }}
+                className={"px-3 py-1 text-xs " + (selectedPoint === p.id ? "bg-black text-white" : "bg-gray-200 hover:bg-gray-300")}
+              >{p.name}</button>
+            );
+          })}
+        </div>
+
+        {/* 7-day forecast cards */}
+        <h2 className="text-sm font-bold text-slate-600 uppercase tracking-wide mb-2">Front Range</h2>
+        <div className="flex gap-3 mb-6 overflow-x-auto pb-2">
+          {(forecast.daily_forecasts || []).map(function(day, idx) {
+            return <DayCard key={day.date} day={day} hourly={forecast.hourly_data} selectedPoint={selectedPoint} isToday={idx === 0} />;
+          })}
+        </div>
       </main>
+
       <footer className="p-4">
-        <div className="bg-white border p-3 flex gap-4 text-sm mb-4">
+        <div className="bg-white border p-3 flex gap-4 text-sm flex-wrap">
           <span className="flex items-center gap-1"><span className="w-3 h-3 bg-emerald-500"></span> LOW RISK</span>
           <span className="flex items-center gap-1"><span className="w-3 h-3 bg-amber-500"></span> CAUTION</span>
           <span className="flex items-center gap-1"><span className="w-3 h-3 bg-red-500"></span> HIGH RISK</span>
-          <span className="text-slate-400 ml-4">Risk: Westerly winds &gt;25kt at 14,000ft</span>
-        </div>
-        <div className="space-y-2">
-          <div>
-            <p className="text-xs text-slate-400 mb-1 font-bold">6-Hour Forecast — Raw FB Winds</p>
-            <pre className="bg-slate-800 text-white p-3 text-xs">{d1.raw_data}</pre>
-          </div>
-          <div>
-            <p className="text-xs text-slate-400 mb-1 font-bold">12-Hour Outlook — Raw FB Winds</p>
-            <pre className="bg-slate-800 text-white p-3 text-xs">{d1_12.raw_data}</pre>
-          </div>
-          <div>
-            <p className="text-xs text-slate-400 mb-1 font-bold">24-Hour Outlook — Raw FB Winds</p>
-            <pre className="bg-slate-800 text-white p-3 text-xs">{d1_24.raw_data}</pre>
-          </div>
+          <span className="text-slate-400 ml-4">Risk: Westerly winds &gt;25kt at ~14,000ft (600 hPa)</span>
         </div>
       </footer>
     </div>
   );
 }
 
-function Region(props) {
-  var d = props.d;
-  var s = props.s;
-  var fc = d.forecast;
-  var st = fc.status;
-  var bc = st === "safe" ? "bg-emerald-500" : st === "danger" ? "bg-red-500" : "bg-amber-500";
-  var bb = st === "safe" ? "bg-emerald-50 border-emerald-300" : st === "danger" ? "bg-red-50 border-red-300" : "bg-amber-50 border-amber-300";
-  var lb = st === "safe" ? "LOW RISK" : st === "danger" ? "HIGH RISK" : "CAUTION";
 
-  var ww = s === "avg" ? fc.winds : null;
-  if (!ww) {
-    for (var i = 0; i < fc.station_winds.length; i++) {
-      if (fc.station_winds[i].station_id === s) { ww = fc.station_winds[i].winds; break; }
+function DayCard(props) {
+  var day = props.day;
+  var bc = day.status === "safe" ? "bg-emerald-500" : day.status === "danger" ? "bg-red-500" : "bg-amber-500";
+  var bb = day.status === "safe" ? "bg-emerald-50 border-emerald-300" : day.status === "danger" ? "bg-red-50 border-red-300" : "bg-amber-50 border-amber-300";
+  var lb = day.status === "safe" ? "LOW RISK" : day.status === "danger" ? "HIGH RISK" : "CAUTION";
+
+  // Resolve displayed speed/direction based on selected point
+  var speed = day.peak_speed;
+  var direction = day.peak_direction;
+
+  if (props.selectedPoint !== "avg" && props.hourly) {
+    // Find the peak hour, then get that point's data
+    var peakHour = null;
+    for (var i = 0; i < props.hourly.length; i++) {
+      if (props.hourly[i].time_utc === day.peak_time_utc) {
+        peakHour = props.hourly[i];
+        break;
+      }
+    }
+    if (peakHour) {
+      for (var j = 0; j < peakHour.points.length; j++) {
+        if (peakHour.points[j].point_id === props.selectedPoint) {
+          speed = peakHour.points[j].speed;
+          direction = peakHour.points[j].direction;
+          break;
+        }
+      }
     }
   }
-  if (!ww) ww = fc.winds;
 
-  var rows = [];
-  for (var j = 0; j < ww.length; j++) {
-    var x = ww[j];
-    rows.push(<tr key={j} className="border-b"><td className="p-1 w-1/4">{x.altitude_ft}'</td><td className="p-1 w-1/4">{x.wind_direction_deg}°</td><td className="p-1 w-1/4">{x.wind_speed_kts}</td><td className="p-1 w-1/4">{x.temperature_c}°</td></tr>);
-  }
+  var shortDay = props.isToday ? "Today" : day.day_name.slice(0, 3);
+  var shortDate = day.date.slice(5); // "02-07"
 
-  var btns = [<button key="avg" onClick={function() { props.setS("avg"); }} className={"px-2 py-1 text-xs " + (s === "avg" ? "bg-black text-white" : "bg-gray-200")}>Avg</button>];
-  for (var k = 0; k < d.stations.length; k++) {
-    var sid = d.stations[k].id;
-    btns.push(<button key={sid} onClick={function() { props.setS(this); }.bind(sid)} className={"px-2 py-1 text-xs " + (s === sid ? "bg-black text-white" : "bg-gray-200")}>{sid}</button>);
+  function openDetail() {
+    window.open("/day/" + day.date, "_blank");
   }
 
   return (
-    <div className="bg-white border overflow-hidden">
+    <div className={"bg-white border overflow-hidden flex-shrink-0 " + (props.isToday ? "w-44" : "w-36")} style={{minWidth: props.isToday ? 176 : 144}}>
       <div className={bc + " h-2"}></div>
-      <div className="p-4">
-        <div className="flex justify-between mb-2">
-          <h2 className="font-bold">{d.region_name}</h2>
-          <span className={"px-2 py-1 text-xs font-bold border " + bb}>{lb}</span>
+      <div className="p-3">
+        <div className="flex justify-between items-start mb-1">
+          <div>
+            <p className="font-bold text-sm">{shortDay}</p>
+            <p className="text-xs text-slate-400">{shortDate}</p>
+          </div>
+          <span className={"px-1.5 py-0.5 text-[10px] font-bold border " + bb}>{lb}</span>
         </div>
-        <div className={"p-3 mb-2 border " + bb}>
-          <p className="text-xs text-slate-500">14,000ft</p>
-          <p className="text-2xl font-bold">{fc.avg_wind_speed}kt / {fc.avg_wind_direction}°</p>
+        <div className={"p-2 mb-2 border " + bb}>
+          <p className="text-lg font-bold">{speed}kt / {direction}&deg;</p>
+          <p className="text-[10px] text-slate-500">Peak at {day.peak_time_local}</p>
         </div>
-        <p className="text-xs mb-2">{fc.status_reason}</p>
-        <div className="flex gap-1 mb-2">{btns}</div>
-        <table className="w-full text-xs table-fixed">
-          <thead><tr className="border-b"><th className="p-1 text-left w-1/4">Alt</th><th className="p-1 text-left w-1/4">Dir</th><th className="p-1 text-left w-1/4">Spd</th><th className="p-1 text-left w-1/4">Tmp</th></tr></thead>
-          <tbody>{rows}</tbody>
+        <p className="text-[10px] text-slate-500 mb-2 line-clamp-2">{day.mountain_wave}</p>
+        <button onClick={openDetail} className="w-full text-[10px] py-1 bg-slate-100 hover:bg-slate-200 text-slate-600 border">
+          Hourly Details
+        </button>
+      </div>
+    </div>
+  );
+}
+
+
+function DayDetail() {
+  var params = useParams();
+  var date = params.date;
+  var [data, setData] = useState(null);
+  var [selectedPoint, setSelectedPoint] = useState("avg");
+  var [error, setError] = useState(null);
+
+  useEffect(function() {
+    axios.get(API + "/day/" + date).then(function(r) {
+      setData(r.data);
+    }).catch(function(e) {
+      console.error("Fetch error:", e);
+      setError("Failed to load data for " + date);
+    });
+  }, [date]);
+
+  if (error) return (
+    <div className="min-h-screen bg-slate-100 flex items-center justify-center">
+      <p className="text-red-500">{error}</p>
+    </div>
+  );
+
+  if (!data) return (
+    <div className="min-h-screen bg-slate-100 flex items-center justify-center">
+      <p className="text-slate-400">Loading...</p>
+    </div>
+  );
+
+  var points = data.points || [];
+  var dayDate = new Date(date + "T12:00:00");
+  var dayName = dayDate.toLocaleDateString("en-US", { weekday: "long" });
+
+  return (
+    <div className="min-h-screen bg-slate-100">
+      <header className="bg-white border-b p-4">
+        <div className="flex justify-between items-start">
+          <div>
+            <h1 className="font-bold text-xl uppercase">Hourly Detail — {dayName} {date}</h1>
+            <p className="text-sm text-slate-500">Front Range — 600 hPa (~14,250 ft)</p>
+          </div>
+          <a href="/" className="px-3 py-1 bg-slate-200 hover:bg-slate-300 text-slate-700 text-sm">Back to Forecast</a>
+        </div>
+      </header>
+
+      <main className="p-4">
+        {/* Point selector */}
+        <div className="flex gap-1 mb-4 flex-wrap">
+          <button
+            onClick={function() { setSelectedPoint("avg"); }}
+            className={"px-3 py-1 text-xs font-bold " + (selectedPoint === "avg" ? "bg-black text-white" : "bg-gray-200 hover:bg-gray-300")}
+          >Avg</button>
+          {points.map(function(p) {
+            return (
+              <button
+                key={p.id}
+                onClick={function() { setSelectedPoint(p.id); }}
+                className={"px-3 py-1 text-xs " + (selectedPoint === p.id ? "bg-black text-white" : "bg-gray-200 hover:bg-gray-300")}
+              >{p.name}</button>
+            );
+          })}
+        </div>
+
+        <HourlyTable hourly={data.hours} selectedPoint={selectedPoint} />
+      </main>
+
+      <footer className="p-4">
+        <div className="bg-white border p-3 flex gap-4 text-sm flex-wrap">
+          <span className="flex items-center gap-1"><span className="w-3 h-3 bg-emerald-500"></span> LOW RISK</span>
+          <span className="flex items-center gap-1"><span className="w-3 h-3 bg-amber-500"></span> CAUTION</span>
+          <span className="flex items-center gap-1"><span className="w-3 h-3 bg-red-500"></span> HIGH RISK</span>
+          <span className="text-slate-400 ml-4">Risk: Westerly winds &gt;25kt at ~14,000ft (600 hPa)</span>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+
+function HourlyTable(props) {
+  var hourly = props.hourly || [];
+  var sel = props.selectedPoint;
+
+  var rows = hourly;
+
+  return (
+    <div className="bg-white border overflow-hidden">
+      <div className="p-3 border-b bg-slate-50">
+        <h3 className="font-bold text-sm">Hourly Detail</h3>
+        <p className="text-xs text-slate-400">Raw data for verification — {sel === "avg" ? "Average of 5 points" : sel}</p>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="border-b bg-slate-50">
+              <th className="p-2 text-left">Time</th>
+              <th className="p-2 text-left">Speed (kt)</th>
+              <th className="p-2 text-left">Dir (&deg;)</th>
+              <th className="p-2 text-left">Temp (&deg;C)</th>
+              <th className="p-2 text-left">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(function(h, idx) {
+              var speed = h.avg_speed;
+              var dir = h.avg_direction;
+              var temp = h.avg_temp;
+
+              if (sel !== "avg") {
+                for (var i = 0; i < h.points.length; i++) {
+                  if (h.points[i].point_id === sel) {
+                    speed = h.points[i].speed;
+                    dir = h.points[i].direction;
+                    temp = h.points[i].temp;
+                    break;
+                  }
+                }
+              }
+
+              var rowBg = h.status === "danger" ? "bg-red-50" : h.status === "caution" ? "bg-amber-50" : "";
+              var dot = h.status === "safe" ? "bg-emerald-500" : h.status === "danger" ? "bg-red-500" : "bg-amber-500";
+
+              return (
+                <tr key={idx} className={"border-b " + rowBg}>
+                  <td className="p-2">{h.time_local}</td>
+                  <td className="p-2 font-mono">{speed}</td>
+                  <td className="p-2 font-mono">{dir}</td>
+                  <td className="p-2 font-mono">{temp != null ? temp : "—"}</td>
+                  <td className="p-2"><span className={"inline-block w-2 h-2 rounded-full " + dot}></span></td>
+                </tr>
+              );
+            })}
+          </tbody>
         </table>
       </div>
     </div>

@@ -1,20 +1,19 @@
 """
 Integration tests for the Colorado Mountain Flying Forecast API.
 
-Tests the live API endpoints against the current response schema:
-- 3 regions (front_range, central_mountains, san_juan)
-- Single forecast per region (not 5-day)
-- 3 altitude levels (9000, 12000, 18000)
-- fcst query param (06, 12, 24)
+Tests the Open-Meteo-based endpoints:
+- GET /api/forecast — 7-day daily forecast + hourly data
+- GET /api/day/{date} — hourly data for a single day
+- GET /api/points — 5 mountain reference points
+- GET /api/thresholds — safety thresholds
 """
 import requests
 import sys
+from datetime import datetime
 
 
 BASE_URL = "http://localhost:8000"
-EXPECTED_REGIONS = ["front_range", "central_mountains", "san_juan"]
-EXPECTED_ALTITUDES = [9000, 12000, 18000]
-FORECAST_PERIODS = ["06", "12", "24"]
+EXPECTED_POINTS = ["longs", "berthoud", "evans", "midpoint", "pikes"]
 
 tests_run = 0
 tests_passed = 0
@@ -38,90 +37,109 @@ def test_api_root():
     run("Response has message field", "message" in data)
 
 
-def test_regions():
-    print("\n--- Regions endpoint ---")
-    r = requests.get(f"{BASE_URL}/api/regions", timeout=10)
-    run("GET /api/regions returns 200", r.status_code == 200)
+def test_points():
+    print("\n--- Points endpoint ---")
+    r = requests.get(f"{BASE_URL}/api/points", timeout=10)
+    run("GET /api/points returns 200", r.status_code == 200)
     data = r.json()
-    run("Response has 'regions' key", "regions" in data)
+    run("Response has 'points' key", "points" in data)
 
-    regions = data.get("regions", [])
-    run(f"Returns {len(EXPECTED_REGIONS)} regions", len(regions) == len(EXPECTED_REGIONS))
+    points = data.get("points", [])
+    run(f"Returns {len(EXPECTED_POINTS)} points", len(points) == len(EXPECTED_POINTS))
 
-    ids = [reg["id"] for reg in regions]
-    for rid in EXPECTED_REGIONS:
-        run(f"Region '{rid}' present", rid in ids)
+    ids = [p["id"] for p in points]
+    for pid in EXPECTED_POINTS:
+        run(f"Point '{pid}' present", pid in ids)
 
-    for reg in regions:
-        for field in ["id", "name", "description", "elevation_ft", "lat", "lon", "stations"]:
-            run(f"Region '{reg['id']}' has '{field}'", field in reg)
+    for p in points:
+        for field in ["id", "name", "lat", "lon"]:
+            run(f"Point '{p['id']}' has '{field}'", field in p)
 
 
-def test_forecast_schema(region_id, fcst="06"):
-    """Validate a single forecast response."""
-    label = f"{region_id} fcst={fcst}"
-    r = requests.get(f"{BASE_URL}/api/forecast/{region_id}?fcst={fcst}", timeout=30)
-    run(f"GET /api/forecast/{label} returns 200", r.status_code == 200)
+def test_forecast():
+    print("\n--- Forecast endpoint ---")
+    r = requests.get(f"{BASE_URL}/api/forecast", timeout=30)
+    run("GET /api/forecast returns 200", r.status_code == 200)
     data = r.json()
 
-    run(f"{label}: region_id matches", data.get("region_id") == region_id)
-    run(f"{label}: has 'forecast' key", "forecast" in data)
-    run(f"{label}: has 'raw_data'", "raw_data" in data)
-    run(f"{label}: has 'last_updated'", "last_updated" in data)
+    run("Has 'generated_at'", "generated_at" in data)
+    run("Has 'generated_at_local'", "generated_at_local" in data)
+    run("Has 'daily_forecasts'", "daily_forecasts" in data)
+    run("Has 'hourly_data'", "hourly_data" in data)
+    run("Has 'points'", "points" in data)
 
-    fc = data.get("forecast", {})
-    for field in ["date", "valid_time", "data_time", "use_time", "status",
-                   "status_reason", "avg_wind_speed", "avg_wind_direction",
-                   "winds", "station_winds", "mountain_wave"]:
-        run(f"{label}: forecast has '{field}'", field in fc)
+    # daily_forecasts
+    daily = data.get("daily_forecasts", [])
+    run("Has 7 daily forecasts", len(daily) == 7)
 
-    run(f"{label}: status is valid", fc.get("status") in ["safe", "caution", "danger"])
+    for d in daily:
+        for field in ["date", "day_name", "status", "status_reason", "mountain_wave",
+                       "peak_speed", "peak_direction", "peak_time_utc", "peak_time_local"]:
+            run(f"Day '{d['date']}' has '{field}'", field in d)
+        run(f"Day '{d['date']}' status is valid", d.get("status") in ["safe", "caution", "danger"])
 
-    winds = fc.get("winds", [])
-    run(f"{label}: has {len(EXPECTED_ALTITUDES)} altitude levels", len(winds) == len(EXPECTED_ALTITUDES))
+    # Verify dates are in order
+    if len(daily) >= 2:
+        dates = [d["date"] for d in daily]
+        run("Daily forecasts are in date order", dates == sorted(dates))
 
-    alts = [w["altitude_ft"] for w in winds]
-    for alt in EXPECTED_ALTITUDES:
-        run(f"{label}: has {alt}ft data", alt in alts)
+    # hourly_data
+    hourly = data.get("hourly_data", [])
+    run("Has hourly data (>0 entries)", len(hourly) > 0)
 
-    for w in winds:
-        for field in ["altitude_ft", "wind_speed_kts", "wind_direction_deg"]:
-            run(f"{label}: wind at {w.get('altitude_ft', '?')}ft has '{field}'", field in w)
+    if hourly:
+        h0 = hourly[0]
+        for field in ["time_utc", "time_local", "points", "avg_speed",
+                       "avg_direction", "status", "status_reason", "mountain_wave"]:
+            run(f"Hourly entry has '{field}'", field in h0)
 
-    run(f"{label}: status_reason mentions 14,000ft", "14,000ft" in fc.get("status_reason", ""))
+        pts = h0.get("points", [])
+        run(f"Hourly entry has {len(EXPECTED_POINTS)} point entries", len(pts) == len(EXPECTED_POINTS))
+
+        if pts:
+            for field in ["point_id", "name", "speed", "direction"]:
+                run(f"Point wind has '{field}'", field in pts[0])
+
+    # points metadata
+    points = data.get("points", [])
+    run(f"Response points has {len(EXPECTED_POINTS)} entries", len(points) == len(EXPECTED_POINTS))
 
     return data
 
 
-def test_all_region_forecasts():
-    print("\n--- Region forecasts (6hr) ---")
-    for rid in EXPECTED_REGIONS:
-        test_forecast_schema(rid, "06")
+def test_day_detail():
+    print("\n--- Day detail endpoint ---")
+    today = datetime.now().strftime("%Y-%m-%d")
+    r = requests.get(f"{BASE_URL}/api/day/{today}", timeout=30)
+    run(f"GET /api/day/{today} returns 200", r.status_code == 200)
+    data = r.json()
+
+    run("Has 'date' field", "date" in data)
+    run("Has 'hours' field", "hours" in data)
+    run("Has 'points' field", "points" in data)
+    run(f"Date matches requested date", data.get("date") == today)
+
+    hours = data.get("hours", [])
+    run("Has hourly data for the day (>0 entries)", len(hours) > 0)
+    run("Has <= 24 hours of data", len(hours) <= 24)
+
+    if hours:
+        h0 = hours[0]
+        for field in ["time_utc", "time_local", "points", "avg_speed",
+                       "avg_direction", "status", "status_reason", "mountain_wave"]:
+            run(f"Hour entry has '{field}'", field in h0)
+
+    points = data.get("points", [])
+    run(f"Points has {len(EXPECTED_POINTS)} entries", len(points) == len(EXPECTED_POINTS))
 
 
-def test_forecast_periods():
-    print("\n--- Forecast periods (06, 12, 24) ---")
-    valid_times = {}
-    for fcst in FORECAST_PERIODS:
-        data = test_forecast_schema("front_range", fcst)
-        vt = data.get("forecast", {}).get("valid_time", "")
-        valid_times[fcst] = vt
+def test_old_endpoints_removed():
+    print("\n--- Old endpoints removed ---")
+    r = requests.get(f"{BASE_URL}/api/regions", timeout=10)
+    run("GET /api/regions returns 404 or 405", r.status_code in [404, 405, 422])
 
-    # 06, 12, 24 should return different valid_time values
-    unique = len(set(valid_times.values()))
-    run(f"Three periods have distinct valid_times ({valid_times})", unique == 3)
-
-
-def test_invalid_region():
-    print("\n--- Invalid region ---")
-    r = requests.get(f"{BASE_URL}/api/forecast/does_not_exist", timeout=10)
-    run("Invalid region returns 404", r.status_code == 404)
-
-
-def test_invalid_fcst():
-    print("\n--- Invalid fcst parameter ---")
-    r = requests.get(f"{BASE_URL}/api/forecast/front_range?fcst=99", timeout=10)
-    run("Invalid fcst=99 returns 422", r.status_code == 422)
+    r = requests.get(f"{BASE_URL}/api/forecast/front_range", timeout=10)
+    run("GET /api/forecast/front_range returns 404 or 405", r.status_code in [404, 405, 422])
 
 
 def test_thresholds():
@@ -132,18 +150,18 @@ def test_thresholds():
 
     run("Has 'mountain_wave_criteria'", "mountain_wave_criteria" in data)
     criteria = data.get("mountain_wave_criteria", {})
-    run("interpolation_altitude is 14000", criteria.get("interpolation_altitude") == 14000)
+    run("Has 'pressure_level' field", "pressure_level" in criteria)
     run("wind_speed_threshold is 25", criteria.get("wind_speed_threshold") == 25)
     run("speed_tolerance is 5", criteria.get("speed_tolerance") == 5)
     run("west_heading is 270", criteria.get("west_heading") == 270)
     run("direction_caution_range is 30", criteria.get("direction_caution_range") == 30)
     run("direction_danger_range is 15", criteria.get("direction_danger_range") == 15)
 
-    run("Has 'altitude_levels'", "altitude_levels" in data)
-    run("altitude_levels matches", data.get("altitude_levels") == EXPECTED_ALTITUDES)
-
     run("Has 'description' with safe/caution/danger", all(
         s in data.get("description", {}) for s in ["safe", "caution", "danger"]))
+
+    run("Has 'explanation'", "explanation" in data)
+    run("Explanation mentions 600 hPa", "600 hPa" in data.get("explanation", ""))
 
 
 def main():
@@ -159,11 +177,10 @@ def main():
         return 1
 
     test_api_root()
-    test_regions()
-    test_all_region_forecasts()
-    test_forecast_periods()
-    test_invalid_region()
-    test_invalid_fcst()
+    test_points()
+    test_forecast()
+    test_day_detail()
+    test_old_endpoints_removed()
     test_thresholds()
 
     print("\n" + "=" * 60)
