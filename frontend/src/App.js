@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { BrowserRouter, Routes, Route, Link, useParams } from "react-router-dom";
 import axios from "axios";
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from "recharts";
+import { BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from "recharts";
 
 var API = process.env.REACT_APP_BACKEND_URL + "/api";
 var POLL_INTERVAL = 5 * 60 * 1000; // 5 minutes
@@ -498,6 +498,83 @@ function VerificationDashboard() {
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
+              </div>
+            )}
+
+            {/* Reliability Over Time */}
+            {history.length > 1 && (
+              <div className="bg-white border p-4 mb-6">
+                <p className="text-xs text-slate-500 uppercase tracking-wide mb-3">Reliability Over Time</p>
+
+                {/* Result timeline — colored dots for each day */}
+                <div className="mb-4">
+                  <p className="text-[10px] text-slate-400 mb-2">Daily Results (oldest → newest)</p>
+                  <div className="flex gap-0.5 flex-wrap">
+                    {history.slice().reverse().map(function(row) {
+                      var color = RESULT_COLORS[row.verification_result] || "#94a3b8";
+                      var label = (row.verification_date || "") + ": " + (RESULT_LABELS[row.verification_result] || row.verification_result);
+                      return (
+                        <div
+                          key={row.verification_date}
+                          title={label}
+                          style={{ width: 10, height: 10, background: color, borderRadius: 2 }}
+                        ></div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Rolling 7-day accuracy line chart */}
+                {(function() {
+                  // Sort ascending (oldest first) for the chart
+                  var sorted = history.slice().reverse();
+
+                  // Compute rolling 7-day accuracy
+                  var trendData = [];
+                  for (var i = 0; i < sorted.length; i++) {
+                    var windowStart = Math.max(0, i - 6);
+                    var windowSlice = sorted.slice(windowStart, i + 1);
+                    var correct = 0;
+                    var verified = 0;
+                    for (var j = 0; j < windowSlice.length; j++) {
+                      if (windowSlice[j].verification_result !== "insufficient_data") {
+                        verified++;
+                        if (windowSlice[j].verification_result === "correct") {
+                          correct++;
+                        }
+                      }
+                    }
+                    var pct = verified > 0 ? Math.round(correct / verified * 100) : null;
+                    trendData.push({
+                      date: sorted[i].verification_date ? sorted[i].verification_date.slice(5) : "",
+                      accuracy: pct,
+                    });
+                  }
+
+                  return (
+                    <div>
+                      <p className="text-[10px] text-slate-400 mb-2">Rolling 7-day accuracy %</p>
+                      <ResponsiveContainer width="100%" height={200}>
+                        <LineChart data={trendData}>
+                          <XAxis dataKey="date" tick={{ fontSize: 10 }} interval="preserveStartEnd" />
+                          <YAxis domain={[0, 100]} tick={{ fontSize: 10 }} tickFormatter={function(v) { return v + "%"; }} width={40} />
+                          <Tooltip
+                            formatter={function(val) { return val !== null ? val + "%" : "N/A"; }}
+                            labelFormatter={function(label) { return "Date: " + label; }}
+                          />
+                          <Line
+                            type="monotone"
+                            dataKey="accuracy"
+                            stroke="#0369A1"
+                            strokeWidth={2}
+                            dot={{ r: 3, fill: "#0369A1" }}
+                            connectNulls
+                          />
+                        </LineChart>
+                      </ResponsiveContainer>
+                    </div>
+                  );
+                })()}
               </div>
             )}
 
