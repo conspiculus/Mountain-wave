@@ -1,5 +1,5 @@
 """
-SQLite schema and DB operations for forecast verification tracking.
+PostgreSQL schema and DB operations for forecast verification tracking.
 
 Tables:
   forecast_snapshots — captured each time a fresh Open-Meteo fetch occurs
@@ -7,17 +7,14 @@ Tables:
   daily_verification — computed comparison of forecast vs PIREPs
 """
 import logging
-from pathlib import Path
-
-import aiosqlite
 
 logger = logging.getLogger(__name__)
 
-DB_PATH = Path(__file__).parent / "data" / "verification.db"
+_verification_pool = None
 
-SCHEMA_SQL = """
+CREATE_FORECAST_SNAPSHOTS = """
 CREATE TABLE IF NOT EXISTS forecast_snapshots (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id SERIAL PRIMARY KEY,
     forecast_date TEXT NOT NULL,
     status TEXT NOT NULL,
     peak_speed INTEGER NOT NULL,
@@ -29,9 +26,11 @@ CREATE TABLE IF NOT EXISTS forecast_snapshots (
     snapshot_time TEXT NOT NULL,
     UNIQUE(forecast_date, snapshot_time)
 );
+"""
 
+CREATE_PIREPS = """
 CREATE TABLE IF NOT EXISTS pireps (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id SERIAL PRIMARY KEY,
     receipt_time TEXT,
     obs_time TEXT,
     lat REAL,
@@ -48,9 +47,11 @@ CREATE TABLE IF NOT EXISTS pireps (
     fetched_at TEXT NOT NULL,
     UNIQUE(obs_time, lat, lon, raw_text)
 );
+"""
 
+CREATE_DAILY_VERIFICATION = """
 CREATE TABLE IF NOT EXISTS daily_verification (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    id SERIAL PRIMARY KEY,
     verification_date TEXT NOT NULL UNIQUE,
     forecast_status TEXT NOT NULL,
     had_turb_pireps INTEGER NOT NULL DEFAULT 0,
@@ -63,22 +64,26 @@ CREATE TABLE IF NOT EXISTS daily_verification (
 """
 
 
-async def init_db():
-    """Create tables if they don't exist."""
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    async with aiosqlite.connect(str(DB_PATH)) as db:
-        await db.executescript(SCHEMA_SQL)
-        await db.commit()
-    logger.info(f"Verification DB initialized at {DB_PATH}")
+async def init_db(pool=None):
+    """Initialize verification tables using the shared asyncpg pool."""
+    global _verification_pool
+    if pool is None:
+        logger.info("No PostgreSQL pool provided — verification DB disabled")
+        return
+    _verification_pool = pool
+    async with _verification_pool.acquire() as conn:
+        await conn.execute(CREATE_FORECAST_SNAPSHOTS)
+        await conn.execute(CREATE_PIREPS)
+        await conn.execute(CREATE_DAILY_VERIFICATION)
+    logger.info("Verification tables initialized in PostgreSQL")
 
 
 async def save_forecast_snapshot(daily_summaries: list, hourly_data: list, snapshot_time: str):
-    """Save a snapshot of forecast data for each day.
+    """Save a snapshot of forecast data for each day."""
+    if _verification_pool is None:
+        logger.warning("Verification DB not available — skipping forecast snapshot")
+        return
 
-    daily_summaries: list of DaySummary dicts (or Pydantic objects with .date, .status, etc.)
-    hourly_data: list of HourlyWind objects for hour-counting
-    snapshot_time: ISO timestamp of when the snapshot was taken
-    """
     from datetime import datetime
     from zoneinfo import ZoneInfo
 
@@ -98,7 +103,7 @@ async def save_forecast_snapshot(daily_summaries: list, hourly_data: list, snaps
         if status in day_hour_counts[local_date]:
             day_hour_counts[local_date][status] += 1
 
-    async with aiosqlite.connect(str(DB_PATH)) as db:
+    async with _verification_pool.acquire() as conn:
         for day in daily_summaries:
             date = day.date if hasattr(day, "date") else day["date"]
             status = day.status if hasattr(day, "status") else day["status"]
@@ -108,122 +113,144 @@ async def save_forecast_snapshot(daily_summaries: list, hourly_data: list, snaps
 
             counts = day_hour_counts.get(date, {"danger": 0, "caution": 0, "safe": 0})
 
-            await db.execute(
-                """INSERT OR REPLACE INTO forecast_snapshots
+            await conn.execute(
+                """INSERT INTO forecast_snapshots
                    (forecast_date, status, peak_speed, peak_direction,
                     danger_hours, caution_hours, safe_hours,
                     mountain_wave, snapshot_time)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (date, status, peak_speed, peak_dir,
-                 counts["danger"], counts["caution"], counts["safe"],
-                 mw, snapshot_time),
+                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                   ON CONFLICT (forecast_date, snapshot_time)
+                   DO UPDATE SET status = $2, peak_speed = $3, peak_direction = $4,
+                                 danger_hours = $5, caution_hours = $6, safe_hours = $7,
+                                 mountain_wave = $8""",
+                date, status, peak_speed, peak_dir,
+                counts["danger"], counts["caution"], counts["safe"],
+                mw, snapshot_time,
             )
-        await db.commit()
     logger.info(f"Saved {len(daily_summaries)} forecast snapshots")
 
 
 async def save_pireps(pireps: list):
     """Save parsed PIREPs to the database. Skips duplicates via UNIQUE constraint."""
+    if _verification_pool is None:
+        logger.warning("Verification DB not available — skipping PIREP save")
+        return 0
     if not pireps:
         return 0
     inserted = 0
-    async with aiosqlite.connect(str(DB_PATH)) as db:
+    async with _verification_pool.acquire() as conn:
         for p in pireps:
             try:
-                await db.execute(
-                    """INSERT OR IGNORE INTO pireps
+                result = await conn.execute(
+                    """INSERT INTO pireps
                        (receipt_time, obs_time, lat, lon, altitude,
                         turb_intensity, turb_type, turb_freq,
                         turb_base, turb_top,
                         aircraft_type, pirep_type, raw_text, fetched_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (p["receipt_time"], p["obs_time"], p["lat"], p["lon"],
-                     p["altitude"], p["turb_intensity"], p["turb_type"],
-                     p["turb_freq"], p["turb_base"], p["turb_top"],
-                     p["aircraft_type"], p["pirep_type"], p["raw_text"],
-                     p["fetched_at"]),
+                       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                       ON CONFLICT DO NOTHING""",
+                    p["receipt_time"], p["obs_time"], p["lat"], p["lon"],
+                    p["altitude"], p["turb_intensity"], p["turb_type"],
+                    p["turb_freq"], p["turb_base"], p["turb_top"],
+                    p["aircraft_type"], p["pirep_type"], p["raw_text"],
+                    p["fetched_at"],
                 )
-                if db.total_changes:
+                # asyncpg returns e.g. "INSERT 0 1" or "INSERT 0 0"
+                if result and result.endswith("1"):
                     inserted += 1
             except Exception as e:
                 logger.debug(f"PIREP insert skipped: {e}")
-        await db.commit()
     logger.info(f"Saved {inserted} new PIREPs (of {len(pireps)} total)")
     return inserted
 
 
 async def get_pireps_for_date(date_str: str) -> list:
     """Get all PIREPs with obs_time on a given date (YYYY-MM-DD)."""
-    async with aiosqlite.connect(str(DB_PATH)) as db:
-        db.row_factory = aiosqlite.Row
-        cursor = await db.execute(
-            "SELECT * FROM pireps WHERE obs_time LIKE ? ORDER BY obs_time",
-            (f"{date_str}%",),
+    if _verification_pool is None:
+        logger.warning("Verification DB not available — returning empty PIREPs")
+        return []
+    async with _verification_pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT * FROM pireps WHERE obs_time LIKE $1 ORDER BY obs_time",
+            f"{date_str}%",
         )
-        rows = await cursor.fetchall()
         return [dict(r) for r in rows]
 
 
 async def get_forecast_for_date(date_str: str) -> dict | None:
     """Get the most recent forecast snapshot for a given date."""
-    async with aiosqlite.connect(str(DB_PATH)) as db:
-        db.row_factory = aiosqlite.Row
-        cursor = await db.execute(
+    if _verification_pool is None:
+        logger.warning("Verification DB not available — returning no forecast")
+        return None
+    async with _verification_pool.acquire() as conn:
+        row = await conn.fetchrow(
             """SELECT * FROM forecast_snapshots
-               WHERE forecast_date = ?
+               WHERE forecast_date = $1
                ORDER BY snapshot_time DESC LIMIT 1""",
-            (date_str,),
+            date_str,
         )
-        row = await cursor.fetchone()
         return dict(row) if row else None
 
 
 async def save_verification(result: dict):
     """Save or update a daily verification result."""
-    async with aiosqlite.connect(str(DB_PATH)) as db:
-        await db.execute(
-            """INSERT OR REPLACE INTO daily_verification
+    if _verification_pool is None:
+        logger.warning("Verification DB not available — skipping verification save")
+        return
+    async with _verification_pool.acquire() as conn:
+        await conn.execute(
+            """INSERT INTO daily_verification
                (verification_date, forecast_status,
                 had_turb_pireps, pirep_count, turb_pirep_count,
                 max_turb_intensity, had_mwave_pirep, verification_result)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-            (result["verification_date"], result["forecast_status"],
-             result["had_turb_pireps"], result["pirep_count"],
-             result["turb_pirep_count"], result["max_turb_intensity"],
-             result["had_mwave_pirep"], result["verification_result"]),
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+               ON CONFLICT (verification_date)
+               DO UPDATE SET forecast_status = $2,
+                             had_turb_pireps = $3, pirep_count = $4,
+                             turb_pirep_count = $5, max_turb_intensity = $6,
+                             had_mwave_pirep = $7, verification_result = $8""",
+            result["verification_date"], result["forecast_status"],
+            result["had_turb_pireps"], result["pirep_count"],
+            result["turb_pirep_count"], result["max_turb_intensity"],
+            result["had_mwave_pirep"], result["verification_result"],
         )
-        await db.commit()
     logger.info(f"Saved verification for {result['verification_date']}: {result['verification_result']}")
 
 
 async def get_verification_history(days: int = 30) -> list:
     """Get recent verification results."""
-    async with aiosqlite.connect(str(DB_PATH)) as db:
-        db.row_factory = aiosqlite.Row
-        cursor = await db.execute(
+    if _verification_pool is None:
+        logger.warning("Verification DB not available — returning empty history")
+        return []
+    async with _verification_pool.acquire() as conn:
+        rows = await conn.fetch(
             """SELECT * FROM daily_verification
-               ORDER BY verification_date DESC LIMIT ?""",
-            (days,),
+               ORDER BY verification_date DESC LIMIT $1""",
+            days,
         )
-        rows = await cursor.fetchall()
         return [dict(r) for r in rows]
 
 
 async def get_accuracy_stats() -> dict:
     """Compute aggregate accuracy statistics."""
-    async with aiosqlite.connect(str(DB_PATH)) as db:
-        db.row_factory = aiosqlite.Row
-
+    if _verification_pool is None:
+        logger.warning("Verification DB not available — returning empty stats")
+        return {
+            "total_days": 0, "verified_days": 0, "correct": 0,
+            "over_predicted": 0, "under_predicted": 0,
+            "insufficient_data": 0, "accuracy_pct": None,
+        }
+    async with _verification_pool.acquire() as conn:
         # Total days
-        cursor = await db.execute("SELECT COUNT(*) as total FROM daily_verification")
-        total = (await cursor.fetchone())["total"]
+        row = await conn.fetchrow("SELECT COUNT(*) as total FROM daily_verification")
+        total = row["total"]
 
         # By result
-        cursor = await db.execute(
+        rows = await conn.fetch(
             """SELECT verification_result, COUNT(*) as cnt
                FROM daily_verification GROUP BY verification_result"""
         )
-        by_result = {row["verification_result"]: row["cnt"] for row in await cursor.fetchall()}
+        by_result = {r["verification_result"]: r["cnt"] for r in rows}
 
         correct = by_result.get("correct", 0)
         insufficient = by_result.get("insufficient_data", 0)

@@ -667,7 +667,7 @@ app.add_middleware(
 @app.on_event("startup")
 async def startup():
     await init_pg()
-    await init_verification_db()
+    await init_verification_db(_pg_pool)
     asyncio.create_task(_verification_background_loop())
 
 
