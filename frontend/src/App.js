@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
-import { BrowserRouter, Routes, Route, useParams } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Link, useParams } from "react-router-dom";
 import axios from "axios";
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from "recharts";
 
 var API = process.env.REACT_APP_BACKEND_URL + "/api";
 var POLL_INTERVAL = 5 * 60 * 1000; // 5 minutes
@@ -11,6 +12,7 @@ function App() {
       <Routes>
         <Route path="/" element={<MainView />} />
         <Route path="/day/:date" element={<DayDetail />} />
+        <Route path="/verification" element={<VerificationDashboard />} />
       </Routes>
     </BrowserRouter>
   );
@@ -92,6 +94,9 @@ function MainView() {
             <p>Auto-refresh every 5 min</p>
             <button onClick={fetchForecast} className="mt-1 px-3 py-1 bg-slate-200 hover:bg-slate-300 text-slate-700">Refresh Now</button>
           </div>
+        </div>
+        <div className="mt-2 flex gap-2">
+          <Link to="/verification" className="text-xs text-blue-600 hover:text-blue-800">Verification Dashboard</Link>
         </div>
       </header>
 
@@ -331,6 +336,275 @@ function HourlyTable(props) {
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+var RESULT_COLORS = {
+  correct: "#10b981",
+  over_predicted: "#f59e0b",
+  under_predicted: "#ef4444",
+  insufficient_data: "#94a3b8",
+};
+
+var RESULT_LABELS = {
+  correct: "Correct",
+  over_predicted: "Over-predicted",
+  under_predicted: "Under-predicted",
+  insufficient_data: "Insufficient Data",
+};
+
+
+function VerificationDashboard() {
+  var [data, setData] = useState(null);
+  var [loading, setLoading] = useState(true);
+  var [fetching, setFetching] = useState(false);
+  var [computing, setComputing] = useState(false);
+  var [computeDate, setComputeDate] = useState("");
+  var [message, setMessage] = useState(null);
+
+  function loadData() {
+    setLoading(true);
+    axios.get(API + "/verification/history?days=90").then(function(r) {
+      setData(r.data);
+      setLoading(false);
+    }).catch(function(e) {
+      console.error("Verification fetch error:", e);
+      setLoading(false);
+    });
+  }
+
+  useEffect(function() {
+    loadData();
+  }, []);
+
+  function handleFetchPireps() {
+    setFetching(true);
+    setMessage(null);
+    axios.post(API + "/pireps/fetch").then(function(r) {
+      setMessage("Fetched " + r.data.fetched + " PIREPs, saved " + r.data.saved + " new");
+      setFetching(false);
+    }).catch(function(e) {
+      setMessage("PIREP fetch failed: " + (e.response ? e.response.data : e.message));
+      setFetching(false);
+    });
+  }
+
+  function handleCompute() {
+    if (!computeDate) return;
+    setComputing(true);
+    setMessage(null);
+    axios.post(API + "/verification/compute?date=" + computeDate).then(function(r) {
+      if (r.data.error) {
+        setMessage(r.data.error);
+      } else {
+        setMessage("Verification for " + computeDate + ": " + r.data.verification_result);
+        loadData();
+      }
+      setComputing(false);
+    }).catch(function(e) {
+      setMessage("Compute failed: " + (e.response ? e.response.data : e.message));
+      setComputing(false);
+    });
+  }
+
+  var stats = data ? data.stats : null;
+  var history = data ? data.history : [];
+
+  // Build chart data from stats
+  var chartData = stats ? [
+    { name: "Correct", value: stats.correct, color: RESULT_COLORS.correct },
+    { name: "Over", value: stats.over_predicted, color: RESULT_COLORS.over_predicted },
+    { name: "Under", value: stats.under_predicted, color: RESULT_COLORS.under_predicted },
+    { name: "No Data", value: stats.insufficient_data, color: RESULT_COLORS.insufficient_data },
+  ] : [];
+
+  return (
+    <div className="min-h-screen bg-slate-100">
+      <header className="bg-white border-b p-4">
+        <div className="flex justify-between items-start">
+          <div>
+            <h1 className="font-bold text-xl uppercase">Forecast Verification</h1>
+            <p className="text-sm text-slate-500">How accurate are the mountain wave forecasts?</p>
+          </div>
+          <Link to="/" className="px-3 py-1 bg-slate-200 hover:bg-slate-300 text-slate-700 text-sm">Back to Forecast</Link>
+        </div>
+      </header>
+
+      <main className="p-4 max-w-4xl mx-auto">
+        {loading ? (
+          <div className="flex items-center justify-center py-20">
+            <p className="text-slate-400">Loading verification data...</p>
+          </div>
+        ) : (
+          <>
+            {/* Accuracy Summary */}
+            {stats && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                {/* Big accuracy number */}
+                <div className="bg-white border p-6 flex flex-col items-center justify-center">
+                  <p className="text-xs text-slate-500 uppercase tracking-wide mb-1">Accuracy</p>
+                  <p className={"text-5xl font-bold " + (
+                    stats.accuracy_pct === null ? "text-slate-300" :
+                    stats.accuracy_pct >= 75 ? "text-emerald-600" :
+                    stats.accuracy_pct >= 50 ? "text-amber-600" : "text-red-600"
+                  )}>
+                    {stats.accuracy_pct !== null ? stats.accuracy_pct + "%" : "N/A"}
+                  </p>
+                  <p className="text-xs text-slate-400 mt-1">
+                    {stats.verified_days} verified of {stats.total_days} days
+                  </p>
+                </div>
+
+                {/* Breakdown */}
+                <div className="bg-white border p-4">
+                  <p className="text-xs text-slate-500 uppercase tracking-wide mb-3">Breakdown</p>
+                  <div className="space-y-2">
+                    {[
+                      { label: "Correct", val: stats.correct, color: "bg-emerald-500" },
+                      { label: "Over-predicted", val: stats.over_predicted, color: "bg-amber-500" },
+                      { label: "Under-predicted", val: stats.under_predicted, color: "bg-red-500" },
+                      { label: "Insufficient data", val: stats.insufficient_data, color: "bg-slate-400" },
+                    ].map(function(item) {
+                      var pct = stats.total_days > 0 ? Math.round(item.val / stats.total_days * 100) : 0;
+                      return (
+                        <div key={item.label}>
+                          <div className="flex justify-between text-xs mb-0.5">
+                            <span>{item.label}</span>
+                            <span className="font-mono">{item.val} ({pct}%)</span>
+                          </div>
+                          <div className="w-full bg-slate-100 h-2">
+                            <div className={item.color + " h-2"} style={{ width: pct + "%" }}></div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Chart */}
+                <div className="bg-white border p-4">
+                  <p className="text-xs text-slate-500 uppercase tracking-wide mb-3">Distribution</p>
+                  <ResponsiveContainer width="100%" height={160}>
+                    <BarChart data={chartData} layout="vertical">
+                      <XAxis type="number" hide />
+                      <YAxis type="category" dataKey="name" width={50} tick={{ fontSize: 11 }} />
+                      <Tooltip />
+                      <Bar dataKey="value" radius={[0, 4, 4, 0]}>
+                        {chartData.map(function(entry, idx) {
+                          return <Cell key={idx} fill={entry.color} />;
+                        })}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            )}
+
+            {/* Actions */}
+            <div className="bg-white border p-4 mb-6">
+              <p className="text-xs text-slate-500 uppercase tracking-wide mb-3">Actions</p>
+              <div className="flex gap-3 flex-wrap items-end">
+                <button
+                  onClick={handleFetchPireps}
+                  disabled={fetching}
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm disabled:opacity-50"
+                >
+                  {fetching ? "Fetching..." : "Fetch PIREPs Now"}
+                </button>
+                <div className="flex gap-2 items-end">
+                  <div>
+                    <label className="text-xs text-slate-500 block mb-1">Date (YYYY-MM-DD)</label>
+                    <input
+                      type="date"
+                      value={computeDate}
+                      onChange={function(e) { setComputeDate(e.target.value); }}
+                      className="border px-2 py-1.5 text-sm"
+                    />
+                  </div>
+                  <button
+                    onClick={handleCompute}
+                    disabled={computing || !computeDate}
+                    className="px-4 py-2 bg-slate-700 hover:bg-slate-800 text-white text-sm disabled:opacity-50"
+                  >
+                    {computing ? "Computing..." : "Compute Verification"}
+                  </button>
+                </div>
+              </div>
+              {message && (
+                <p className="mt-3 text-sm text-slate-600 bg-slate-50 border px-3 py-2">{message}</p>
+              )}
+            </div>
+
+            {/* History Table */}
+            <div className="bg-white border overflow-hidden mb-6">
+              <div className="p-3 border-b bg-slate-50">
+                <h3 className="font-bold text-sm">Verification History</h3>
+                <p className="text-xs text-slate-400">Last {history.length} days</p>
+              </div>
+              {history.length === 0 ? (
+                <div className="p-8 text-center text-slate-400 text-sm">
+                  No verification data yet. Fetch PIREPs and compute verification to get started.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b bg-slate-50">
+                        <th className="p-2 text-left">Date</th>
+                        <th className="p-2 text-left">Forecast</th>
+                        <th className="p-2 text-left">PIREPs</th>
+                        <th className="p-2 text-left">Turb PIREPs</th>
+                        <th className="p-2 text-left">Max Turb</th>
+                        <th className="p-2 text-left">MW PIREP</th>
+                        <th className="p-2 text-left">Result</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {history.map(function(row) {
+                        var resultColor = RESULT_COLORS[row.verification_result] || "#94a3b8";
+                        var resultLabel = RESULT_LABELS[row.verification_result] || row.verification_result;
+                        var fcBg = row.forecast_status === "danger" ? "bg-red-100 text-red-700" :
+                                   row.forecast_status === "caution" ? "bg-amber-100 text-amber-700" :
+                                   "bg-emerald-100 text-emerald-700";
+                        return (
+                          <tr key={row.verification_date} className="border-b hover:bg-slate-50">
+                            <td className="p-2 font-mono">{row.verification_date}</td>
+                            <td className="p-2">
+                              <span className={"px-1.5 py-0.5 text-[10px] font-bold uppercase " + fcBg}>
+                                {row.forecast_status}
+                              </span>
+                            </td>
+                            <td className="p-2 font-mono">{row.pirep_count}</td>
+                            <td className="p-2 font-mono">{row.turb_pirep_count}</td>
+                            <td className="p-2 font-mono">{row.max_turb_intensity || "—"}</td>
+                            <td className="p-2">{row.had_mwave_pirep ? "Yes" : "No"}</td>
+                            <td className="p-2">
+                              <span className="flex items-center gap-1">
+                                <span className="inline-block w-2 h-2 rounded-full" style={{ background: resultColor }}></span>
+                                <span className="font-medium">{resultLabel}</span>
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </main>
+
+      <footer className="p-4">
+        <div className="bg-white border p-3 flex gap-4 text-sm flex-wrap">
+          <span className="flex items-center gap-1"><span className="w-3 h-3 bg-emerald-500"></span> Correct</span>
+          <span className="flex items-center gap-1"><span className="w-3 h-3 bg-amber-500"></span> Over-predicted</span>
+          <span className="flex items-center gap-1"><span className="w-3 h-3 bg-red-500"></span> Under-predicted</span>
+          <span className="flex items-center gap-1"><span className="w-3 h-3 bg-slate-400"></span> Insufficient Data</span>
+        </div>
+      </footer>
     </div>
   );
 }

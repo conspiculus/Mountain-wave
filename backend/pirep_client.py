@@ -12,13 +12,13 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
-# Bounding box slightly wider than the 5 mountain points
-# Format: south_lat, west_lon, north_lat, east_lon
-PIREP_BBOX = "38.5,-106.5,40.5,-105.0"
+# Station + radius approach (bbox returns 204 on this API)
+PIREP_STATION = "KDEN"
+PIREP_DISTANCE = 100  # nautical miles
 
-# Altitude filter range (feet MSL) — captures mountain wave rotor zone
-ALT_MIN = 10000
-ALT_MAX = 20000
+# Altitude filter range (feet MSL) — mountain wave affects all altitudes
+ALT_MIN = 5000
+ALT_MAX = 45000
 
 PIREP_API_URL = "https://aviationweather.gov/api/data/pirep"
 
@@ -60,9 +60,14 @@ def parse_pirep(raw: dict, fetched_at: str) -> dict | None:
 
     Returns a dict ready for DB insertion, or None if it should be filtered out.
     """
-    # Extract altitude — may be in various fields
+    # Extract altitude — API returns fltLvl in hundreds of feet (e.g. 260 = FL260 = 26,000 ft)
     altitude = None
-    if raw.get("altI"):
+    if raw.get("fltLvl") is not None:
+        try:
+            altitude = int(raw["fltLvl"]) * 100
+        except (ValueError, TypeError):
+            pass
+    elif raw.get("altI") is not None:
         altitude = raw["altI"]
     elif raw.get("alt"):
         try:
@@ -73,6 +78,11 @@ def parse_pirep(raw: dict, fetched_at: str) -> dict | None:
     # Altitude filter: skip PIREPs outside our altitude range
     if altitude is not None and (altitude < ALT_MIN or altitude > ALT_MAX):
         return None
+
+    # Convert obs_time from Unix timestamp to ISO string for date-based queries
+    obs_time = raw.get("obsTime")
+    if isinstance(obs_time, (int, float)):
+        obs_time = datetime.fromtimestamp(obs_time, tz=timezone.utc).isoformat()
 
     # Extract turbulence fields
     turb_intensity = raw.get("tbInt1") or raw.get("tbInt")
@@ -94,7 +104,7 @@ def parse_pirep(raw: dict, fetched_at: str) -> dict | None:
 
     return {
         "receipt_time": raw.get("receiptTime"),
-        "obs_time": raw.get("obsTime"),
+        "obs_time": obs_time,
         "lat": raw.get("lat"),
         "lon": raw.get("lon"),
         "altitude": altitude,
@@ -119,7 +129,9 @@ async def fetch_pireps() -> list[dict]:
 
     params = {
         "format": "json",
-        "bbox": PIREP_BBOX,
+        "id": PIREP_STATION,
+        "distance": PIREP_DISTANCE,
+        "hours": 24,
     }
 
     headers = {
@@ -130,6 +142,10 @@ async def fetch_pireps() -> list[dict]:
         async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.get(PIREP_API_URL, params=params, headers=headers)
             resp.raise_for_status()
+            # API returns 204 No Content when there are no PIREPs
+            if resp.status_code == 204 or not resp.text.strip():
+                logger.info("PIREP API returned no data (204 or empty body)")
+                return []
             data = resp.json()
     except httpx.HTTPStatusError as e:
         logger.error(f"PIREP API HTTP error: {e.response.status_code}")
