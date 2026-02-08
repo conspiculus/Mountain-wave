@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mountain Wave Loading</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #F8FAFC;
+    font-family: 'Barlow Condensed', sans-serif;
+  }
+
+  .loader-container {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .loader-svg {
+    width: 120px;
+    height: 80px;
+  }
+
+  /* --- Mountain --- */
+  .mountain {
+    fill: none;
+    stroke: #334155;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* --- Lenticular Clouds --- */
+  .lenticular {
+    fill: none;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    opacity: 0;
+  }
+
+  .lenticular-1 {
+    stroke: #0369A1;
+    animation: cloud-breathe 2.8s ease-in-out infinite;
+  }
+  .lenticular-2 {
+    stroke: #0369A1;
+    opacity: 0.5;
+    animation: cloud-breathe 2.8s ease-in-out 0.4s infinite;
+  }
+  .lenticular-3 {
+    stroke: #94a3b8;
+    animation: cloud-breathe 2.8s ease-in-out 0.8s infinite;
+  }
+
+  /* --- Wind lines --- */
+  .wind-line {
+    stroke: #cbd5e1;
+    stroke-width: 1;
+    stroke-linecap: round;
+    stroke-dasharray: 8 6;
+  }
+  .wind-1 { animation: wind-drift 3s linear infinite; }
+  .wind-2 { animation: wind-drift 3s linear 1s infinite; }
+  .wind-3 { animation: wind-drift 3s linear 2s infinite; }
+
+  /* --- Loading text --- */
+  .loader-text {
+    font-family: 'JetBrains Mono', 'SF Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: #94a3b8;
+    animation: text-pulse 2.8s ease-in-out infinite;
+  }
+
+  /* ===== Animations ===== */
+
+  @keyframes cloud-breathe {
+    0%   { opacity: 0; transform: translateX(2px) scaleX(0.92); }
+    30%  { opacity: 0.85; }
+    50%  { opacity: 1; transform: translateX(0) scaleX(1); }
+    70%  { opacity: 0.85; }
+    100% { opacity: 0; transform: translateX(-2px) scaleX(0.92); }
+  }
+
+  @keyframes wind-drift {
+    0%   { stroke-dashoffset: 28; opacity: 0; }
+    15%  { opacity: 0.6; }
+    85%  { opacity: 0.6; }
+    100% { stroke-dashoffset: -28; opacity: 0; }
+  }
+
+  @keyframes text-pulse {
+    0%, 100% { opacity: 0.4; }
+    50%      { opacity: 1; }
+  }
+</style>
+</head>
+<body>
+
+<div class="loader-container">
+  <svg class="loader-svg" viewBox="0 0 120 80" fill="none" xmlns="http://www.w3.org/2000/svg">
+
+    <!-- Wind flow lines (behind everything) -->
+    <line class="wind-line wind-1" x1="10" y1="28" x2="50" y2="28" />
+    <line class="wind-line wind-2" x1="70" y1="22" x2="110" y2="22" />
+    <line class="wind-line wind-3" x1="5"  y1="36" x2="42" y2="36" />
+
+    <!-- Mountain ridgeline -->
+    <polyline class="mountain"
+      points="0,68 18,52 32,60 48,38 60,48 72,34 88,50 100,44 112,54 120,48" />
+
+    <!-- Lenticular cloud 1 (main, centered over peak) -->
+    <path class="lenticular lenticular-1"
+      d="M46,20 C50,16 58,13.5 72,13.5 C86,13.5 94,16 98,20 C94,23 86,25 72,25 C58,25 50,23 46,20Z" />
+
+    <!-- Lenticular cloud 2 (smaller, offset upper) -->
+    <path class="lenticular lenticular-2"
+      d="M54,11 C57,8.5 63,7 72,7 C81,7 87,8.5 90,11 C87,13 81,14.2 72,14.2 C63,14.2 57,13 54,11Z" />
+
+    <!-- Lenticular cloud 3 (subtle, left side) -->
+    <path class="lenticular lenticular-3"
+      d="M31,28 C34,25.8 39,24.5 46,24.5 C53,24.5 58,25.8 61,28 C58,29.8 53,30.8 46,30.8 C39,30.8 34,29.8 31,28Z" />
+
+  </svg>
+
+  <span class="loader-text">Loading</span>
+</div>
+
+</body>
+</html>

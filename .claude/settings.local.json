@@ -1,0 +1,29 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(test:*)",
+      "Bash(mongod --version:*)",
+      "Bash(mongosh:*)",
+      "Bash(pip:*)",
+      "Bash(node --version:*)",
+      "Bash(corepack --version:*)",
+      "Bash(npm install:*)",
+      "Bash(yarn --version:*)",
+      "Bash(yarn --cwd:*)",
+      "Bash(python -m uvicorn:*)",
+      "Bash(curl:*)",
+      "Bash(python -c:*)",
+      "Bash(wmic process where \"commandline like ''%uvicorn%'' or commandline like ''%server.py%''\" get processid,commandline)",
+      "Bash(tasklist:*)",
+      "Bash(findstr:*)",
+      "Bash(powershell:*)",
+      "Bash(python:*)",
+      "Bash(dir:*)",
+      "Bash(git push:*)",
+      "WebFetch(domain:api.open-meteo.com)",
+      "Bash(taskkill:*)",
+      "WebFetch(domain:open-meteo.com)",
+      "Bash(timeout:*)"
+    ]
+  }
+}
