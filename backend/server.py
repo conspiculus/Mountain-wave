@@ -10,12 +10,26 @@ from pydantic import BaseModel
 from typing import List, Optional
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
+import asyncio
 import httpx
 
 try:
     import asyncpg
 except ImportError:
     asyncpg = None
+
+from verification_db import (
+    init_db as init_verification_db,
+    save_forecast_snapshot,
+    save_pireps,
+    get_pireps_for_date,
+    get_forecast_for_date,
+    save_verification,
+    get_verification_history,
+    get_accuracy_stats,
+)
+from pirep_client import fetch_pireps
+from verification import compute_verification, compute_accuracy
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -511,6 +525,13 @@ async def get_forecast():
         except Exception as e:
             logger.warning(f"Forecast log error: {e}")
 
+        # Save forecast snapshot to SQLite for verification
+        try:
+            snapshot_time = datetime.now(timezone.utc).isoformat()
+            await save_forecast_snapshot(daily, hourly, snapshot_time)
+        except Exception as e:
+            logger.warning(f"Forecast snapshot error: {e}")
+
     return response.model_dump()
 
 
@@ -567,6 +588,69 @@ async def get_thresholds():
     }
 
 
+# ── Verification API Routes ──────────────────────────────────────────────────
+
+@api_router.post("/pireps/fetch")
+async def trigger_pirep_fetch():
+    """Fetch PIREPs from Aviation Weather API and save to DB."""
+    pireps = await fetch_pireps()
+    saved = await save_pireps(pireps)
+    return {"fetched": len(pireps), "saved": saved}
+
+
+@api_router.post("/verification/compute")
+async def trigger_verification(date: str):
+    """Compute verification for a specific date (YYYY-MM-DD)."""
+    forecast = await get_forecast_for_date(date)
+    if not forecast:
+        return {"error": f"No forecast snapshot found for {date}"}
+
+    pireps = await get_pireps_for_date(date)
+    result = compute_verification(forecast, pireps)
+    await save_verification(result)
+    return result
+
+
+@api_router.get("/verification/history")
+async def verification_history(days: int = 30):
+    """Get verification results and accuracy stats."""
+    history = await get_verification_history(days)
+    stats = compute_accuracy(history)
+    return {"history": history, "stats": stats}
+
+
+@api_router.get("/verification/accuracy")
+async def verification_accuracy():
+    """Get aggregate accuracy summary."""
+    return await get_accuracy_stats()
+
+
+# ── Background Task ─────────────────────────────────────────────────────────
+
+async def _verification_background_loop():
+    """Background task: every 6 hours, fetch PIREPs and compute yesterday's verification."""
+    while True:
+        await asyncio.sleep(6 * 3600)  # 6 hours
+        try:
+            # Fetch PIREPs (covers last 24h from API)
+            pireps = await fetch_pireps()
+            await save_pireps(pireps)
+            logger.info(f"Background PIREP fetch: {len(pireps)} reports")
+
+            # Compute verification for yesterday (complete day)
+            yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
+            forecast = await get_forecast_for_date(yesterday)
+            if forecast:
+                day_pireps = await get_pireps_for_date(yesterday)
+                result = compute_verification(forecast, day_pireps)
+                await save_verification(result)
+                logger.info(f"Background verification for {yesterday}: {result['verification_result']}")
+            else:
+                logger.info(f"No forecast snapshot for {yesterday}, skipping verification")
+        except Exception as e:
+            logger.error(f"Background verification error: {e}")
+
+
 # ── App setup ────────────────────────────────────────────────────────────────
 
 app.include_router(api_router)
@@ -583,6 +667,8 @@ app.add_middleware(
 @app.on_event("startup")
 async def startup():
     await init_pg()
+    await init_verification_db()
+    asyncio.create_task(_verification_background_loop())
 
 
 @app.on_event("shutdown")
