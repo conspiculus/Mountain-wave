@@ -2,11 +2,15 @@
 PostgreSQL schema and DB operations for forecast verification tracking.
 
 Tables:
-  forecast_snapshots — captured each time a fresh Open-Meteo fetch occurs
-  pireps            — raw PIREP reports from Aviation Weather API
-  daily_verification — computed comparison of forecast vs PIREPs
+  forecast_snapshots       — captured each time a fresh Open-Meteo fetch occurs
+  pireps                   — raw PIREP reports from Aviation Weather API
+  daily_verification       — computed comparison of forecast vs PIREPs
+  forecast_lead_snapshots  — one snapshot per (forecast_date, lead_days) for lead-time accuracy
+  lead_time_verification   — verification results broken down by lead time
 """
 import logging
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +67,40 @@ CREATE TABLE IF NOT EXISTS daily_verification (
 );
 """
 
+CREATE_FORECAST_LEAD_SNAPSHOTS = """
+CREATE TABLE IF NOT EXISTS forecast_lead_snapshots (
+    id SERIAL PRIMARY KEY,
+    forecast_date TEXT NOT NULL,
+    snapshot_date TEXT NOT NULL,
+    lead_days INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    peak_speed INTEGER NOT NULL,
+    peak_direction INTEGER NOT NULL,
+    danger_hours INTEGER NOT NULL DEFAULT 0,
+    caution_hours INTEGER NOT NULL DEFAULT 0,
+    safe_hours INTEGER NOT NULL DEFAULT 0,
+    mountain_wave TEXT NOT NULL,
+    snapshot_time TEXT NOT NULL,
+    UNIQUE(forecast_date, lead_days)
+);
+"""
+
+CREATE_LEAD_TIME_VERIFICATION = """
+CREATE TABLE IF NOT EXISTS lead_time_verification (
+    id SERIAL PRIMARY KEY,
+    verification_date TEXT NOT NULL,
+    lead_days INTEGER NOT NULL,
+    forecast_status TEXT NOT NULL,
+    had_turb_pireps INTEGER NOT NULL DEFAULT 0,
+    pirep_count INTEGER NOT NULL DEFAULT 0,
+    turb_pirep_count INTEGER NOT NULL DEFAULT 0,
+    max_turb_intensity TEXT,
+    had_mwave_pirep INTEGER NOT NULL DEFAULT 0,
+    verification_result TEXT NOT NULL,
+    UNIQUE(verification_date, lead_days)
+);
+"""
+
 
 async def init_db(pool=None):
     """Initialize verification tables using the shared asyncpg pool."""
@@ -75,6 +113,8 @@ async def init_db(pool=None):
         await conn.execute(CREATE_FORECAST_SNAPSHOTS)
         await conn.execute(CREATE_PIREPS)
         await conn.execute(CREATE_DAILY_VERIFICATION)
+        await conn.execute(CREATE_FORECAST_LEAD_SNAPSHOTS)
+        await conn.execute(CREATE_LEAD_TIME_VERIFICATION)
     logger.info("Verification tables initialized in PostgreSQL")
 
 
@@ -269,3 +309,169 @@ async def get_accuracy_stats() -> dict:
             "insufficient_data": insufficient,
             "accuracy_pct": accuracy_pct,
         }
+
+
+async def save_lead_snapshots(daily_summaries: list, hourly_data: list, snapshot_time: str):
+    """Save a lead-time snapshot for each forecast day.
+
+    For each day in the forecast, compute lead_days = forecast_date - today (UTC).
+    Uses ON CONFLICT DO NOTHING to keep the earliest snapshot per lead time.
+    """
+    if _verification_pool is None:
+        return
+
+    mountain_tz = ZoneInfo("America/Denver")
+    now_utc = datetime.fromisoformat(snapshot_time.replace("Z", "+00:00"))
+    if now_utc.tzinfo is None:
+        now_utc = now_utc.replace(tzinfo=timezone.utc)
+    today_str = now_utc.strftime("%Y-%m-%d")
+
+    # Count hours per status per day from hourly data
+    day_hour_counts: dict[str, dict[str, int]] = {}
+    for h in hourly_data:
+        time_utc = h.time_utc if hasattr(h, "time_utc") else h.get("time_utc", "")
+        dt = datetime.fromisoformat(time_utc.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        local_date = dt.astimezone(mountain_tz).strftime("%Y-%m-%d")
+        if local_date not in day_hour_counts:
+            day_hour_counts[local_date] = {"danger": 0, "caution": 0, "safe": 0}
+        status = h.status if hasattr(h, "status") else h.get("status", "safe")
+        if status in day_hour_counts[local_date]:
+            day_hour_counts[local_date][status] += 1
+
+    async with _verification_pool.acquire() as conn:
+        saved = 0
+        for day in daily_summaries:
+            date = day.date if hasattr(day, "date") else day["date"]
+            status = day.status if hasattr(day, "status") else day["status"]
+            peak_speed = day.peak_speed if hasattr(day, "peak_speed") else day["peak_speed"]
+            peak_dir = day.peak_direction if hasattr(day, "peak_direction") else day["peak_direction"]
+            mw = day.mountain_wave if hasattr(day, "mountain_wave") else day["mountain_wave"]
+
+            # Compute lead days
+            forecast_date = datetime.strptime(date, "%Y-%m-%d").date()
+            snapshot_date = datetime.strptime(today_str, "%Y-%m-%d").date()
+            lead_days = (forecast_date - snapshot_date).days
+            if lead_days < 0:
+                continue  # skip past dates
+
+            counts = day_hour_counts.get(date, {"danger": 0, "caution": 0, "safe": 0})
+
+            result = await conn.execute(
+                """INSERT INTO forecast_lead_snapshots
+                   (forecast_date, snapshot_date, lead_days, status, peak_speed, peak_direction,
+                    danger_hours, caution_hours, safe_hours, mountain_wave, snapshot_time)
+                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+                   ON CONFLICT (forecast_date, lead_days) DO NOTHING""",
+                date, today_str, lead_days, status, peak_speed, peak_dir,
+                counts["danger"], counts["caution"], counts["safe"],
+                mw, snapshot_time,
+            )
+            if result and result.endswith("1"):
+                saved += 1
+    if saved:
+        logger.info(f"Saved {saved} lead-time snapshots (snapshot date: {today_str})")
+
+
+async def get_lead_snapshots_for_date(date_str: str) -> list:
+    """Get all lead-time snapshots for a given forecast date, ordered by lead_days."""
+    if _verification_pool is None:
+        return []
+    async with _verification_pool.acquire() as conn:
+        rows = await conn.fetch(
+            """SELECT * FROM forecast_lead_snapshots
+               WHERE forecast_date = $1
+               ORDER BY lead_days""",
+            date_str,
+        )
+        return [dict(r) for r in rows]
+
+
+async def save_lead_verification(result: dict):
+    """Save or update a lead-time verification result."""
+    if _verification_pool is None:
+        return
+    async with _verification_pool.acquire() as conn:
+        await conn.execute(
+            """INSERT INTO lead_time_verification
+               (verification_date, lead_days, forecast_status,
+                had_turb_pireps, pirep_count, turb_pirep_count,
+                max_turb_intensity, had_mwave_pirep, verification_result)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+               ON CONFLICT (verification_date, lead_days)
+               DO UPDATE SET forecast_status = $3,
+                             had_turb_pireps = $4, pirep_count = $5,
+                             turb_pirep_count = $6, max_turb_intensity = $7,
+                             had_mwave_pirep = $8, verification_result = $9""",
+            result["verification_date"], result["lead_days"],
+            result["forecast_status"],
+            result["had_turb_pireps"], result["pirep_count"],
+            result["turb_pirep_count"], result["max_turb_intensity"],
+            result["had_mwave_pirep"], result["verification_result"],
+        )
+    logger.info(f"Saved lead-time verification for {result['verification_date']} "
+                f"(lead={result['lead_days']}d): {result['verification_result']}")
+
+
+async def get_lead_accuracy_stats() -> list:
+    """Get accuracy statistics broken down by lead time (0-6 days out).
+
+    Returns a list of dicts, one per lead_days value, with counts and accuracy.
+    """
+    if _verification_pool is None:
+        return []
+    async with _verification_pool.acquire() as conn:
+        rows = await conn.fetch(
+            """SELECT lead_days, verification_result, COUNT(*) as cnt
+               FROM lead_time_verification
+               GROUP BY lead_days, verification_result
+               ORDER BY lead_days"""
+        )
+
+    # Aggregate by lead_days
+    by_lead: dict[int, dict[str, int]] = {}
+    for r in rows:
+        ld = r["lead_days"]
+        vr = r["verification_result"]
+        if ld not in by_lead:
+            by_lead[ld] = {}
+        by_lead[ld][vr] = r["cnt"]
+
+    results = []
+    for ld in sorted(by_lead.keys()):
+        counts = by_lead[ld]
+        total = sum(counts.values())
+        correct = counts.get("correct", 0)
+        insufficient = counts.get("insufficient_data", 0)
+        over_pred = counts.get("over_predicted", 0)
+        under_pred = counts.get("under_predicted", 0)
+        verified = total - insufficient
+        accuracy_pct = round(correct / verified * 100, 1) if verified > 0 else None
+
+        results.append({
+            "lead_days": ld,
+            "total_days": total,
+            "verified_days": verified,
+            "correct": correct,
+            "over_predicted": over_pred,
+            "under_predicted": under_pred,
+            "insufficient_data": insufficient,
+            "accuracy_pct": accuracy_pct,
+        })
+
+    return results
+
+
+async def get_lead_verification_history(days: int = 30) -> list:
+    """Get recent lead-time verification results."""
+    if _verification_pool is None:
+        return []
+    async with _verification_pool.acquire() as conn:
+        rows = await conn.fetch(
+            """SELECT * FROM lead_time_verification
+               ORDER BY verification_date DESC, lead_days
+               LIMIT $1""",
+            days * 7,  # multiple rows per date
+        )
+        return [dict(r) for r in rows]

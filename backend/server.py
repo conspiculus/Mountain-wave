@@ -27,6 +27,11 @@ from verification_db import (
     save_verification,
     get_verification_history,
     get_accuracy_stats,
+    save_lead_snapshots,
+    get_lead_snapshots_for_date,
+    save_lead_verification,
+    get_lead_accuracy_stats,
+    get_lead_verification_history,
 )
 from pirep_client import fetch_pireps
 from verification import compute_verification, compute_accuracy
@@ -529,12 +534,18 @@ async def get_forecast():
         except Exception as e:
             logger.warning(f"Forecast log error: {e}")
 
-        # Save forecast snapshot to SQLite for verification
+        # Save forecast snapshot for verification
         try:
             snapshot_time = datetime.now(timezone.utc).isoformat()
             await save_forecast_snapshot(daily, hourly, snapshot_time)
         except Exception as e:
             logger.warning(f"Forecast snapshot error: {e}")
+
+        # Save lead-time snapshots (one per forecast_date + lead_days)
+        try:
+            await save_lead_snapshots(daily, hourly, snapshot_time)
+        except Exception as e:
+            logger.warning(f"Lead snapshot error: {e}")
 
     return response.model_dump()
 
@@ -629,6 +640,32 @@ async def verification_accuracy():
     return await get_accuracy_stats()
 
 
+@api_router.get("/verification/lead-accuracy")
+async def lead_accuracy():
+    """Get accuracy breakdown by lead time (0-6 days out)."""
+    stats = await get_lead_accuracy_stats()
+    history = await get_lead_verification_history(days=90)
+    return {"lead_stats": stats, "lead_history": history}
+
+
+@api_router.post("/verification/compute-lead")
+async def trigger_lead_verification(date: str):
+    """Compute lead-time verification for a specific date against all saved lead snapshots."""
+    snapshots = await get_lead_snapshots_for_date(date)
+    if not snapshots:
+        return {"error": f"No lead-time snapshots found for {date}"}
+
+    pireps = await get_pireps_for_date(date)
+    results = []
+    for snap in snapshots:
+        result = compute_verification(snap, pireps)
+        result["verification_date"] = date
+        result["lead_days"] = snap["lead_days"]
+        await save_lead_verification(result)
+        results.append(result)
+    return {"date": date, "results": results}
+
+
 # ── Background Task ─────────────────────────────────────────────────────────
 
 async def _verification_background_loop():
@@ -651,8 +688,49 @@ async def _verification_background_loop():
                 logger.info(f"Background verification for {yesterday}: {result['verification_result']}")
             else:
                 logger.info(f"No forecast snapshot for {yesterday}, skipping verification")
+
+            # Compute lead-time verification for yesterday
+            lead_snapshots = await get_lead_snapshots_for_date(yesterday)
+            if lead_snapshots:
+                day_pireps = await get_pireps_for_date(yesterday)
+                for snap in lead_snapshots:
+                    result = compute_verification(snap, day_pireps)
+                    result["verification_date"] = yesterday
+                    result["lead_days"] = snap["lead_days"]
+                    await save_lead_verification(result)
+                logger.info(f"Lead-time verification for {yesterday}: {len(lead_snapshots)} lead times")
         except Exception as e:
             logger.error(f"Background verification error: {e}")
+
+
+async def _daily_snapshot_loop():
+    """Background task: capture a forecast snapshot at ~0000 UTC daily.
+
+    Ensures we have a consistent daily baseline for lead-time tracking.
+    """
+    while True:
+        # Calculate seconds until next 0000 UTC
+        now = datetime.now(timezone.utc)
+        next_midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        wait_seconds = (next_midnight - now).total_seconds()
+        logger.info(f"Daily snapshot: next capture in {wait_seconds/3600:.1f} hours (at {next_midnight.isoformat()})")
+        await asyncio.sleep(wait_seconds)
+
+        try:
+            # Force a fresh fetch by clearing cache
+            _cache["data"] = None
+            _cache["ts"] = 0
+
+            raw = await fetch_open_meteo()
+            hourly = process_hourly_data(raw)
+            daily = compute_daily_summaries(hourly)
+
+            snapshot_time = datetime.now(timezone.utc).isoformat()
+            await save_forecast_snapshot(daily, hourly, snapshot_time)
+            await save_lead_snapshots(daily, hourly, snapshot_time)
+            logger.info(f"Daily 0000 UTC snapshot captured: {len(daily)} days")
+        except Exception as e:
+            logger.error(f"Daily snapshot error: {e}")
 
 
 # ── App setup ────────────────────────────────────────────────────────────────
@@ -673,6 +751,7 @@ async def startup():
     await init_pg()
     await init_verification_db(_pg_pool)
     asyncio.create_task(_verification_background_loop())
+    asyncio.create_task(_daily_snapshot_loop())
 
 
 @app.on_event("shutdown")

@@ -355,8 +355,52 @@ var RESULT_LABELS = {
 };
 
 
+function LeadTimeTable(props) {
+  var rows = props.leadStats || [];
+  return (
+    <div className="overflow-x-auto mt-4">
+      <table className="w-full text-xs">
+        <thead>
+          <tr className="border-b bg-slate-50">
+            <th className="p-2 text-left">Lead Time</th>
+            <th className="p-2 text-left">Verified Days</th>
+            <th className="p-2 text-left">Correct</th>
+            <th className="p-2 text-left">Over</th>
+            <th className="p-2 text-left">Under</th>
+            <th className="p-2 text-left">No Data</th>
+            <th className="p-2 text-left">Accuracy</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(function(s) {
+            var accColor = s.accuracy_pct === null ? "text-slate-400" :
+                           s.accuracy_pct >= 75 ? "text-emerald-600" :
+                           s.accuracy_pct >= 50 ? "text-amber-600" : "text-red-600";
+            var label = s.lead_days === 0 ? "Same day" : s.lead_days + " day" + (s.lead_days > 1 ? "s" : "") + " out";
+            return (
+              <tr key={s.lead_days} className="border-b hover:bg-slate-50">
+                <td className="p-2 font-medium">{label}</td>
+                <td className="p-2 font-mono">{s.verified_days}</td>
+                <td className="p-2 font-mono">{s.correct}</td>
+                <td className="p-2 font-mono">{s.over_predicted}</td>
+                <td className="p-2 font-mono">{s.under_predicted}</td>
+                <td className="p-2 font-mono">{s.insufficient_data}</td>
+                <td className={"p-2 font-bold " + accColor}>
+                  {s.accuracy_pct !== null ? s.accuracy_pct + "%" : "N/A"}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+
 function VerificationDashboard() {
   var [data, setData] = useState(null);
+  var [leadData, setLeadData] = useState(null);
   var [loading, setLoading] = useState(true);
   var [fetching, setFetching] = useState(false);
   var [computing, setComputing] = useState(false);
@@ -365,8 +409,12 @@ function VerificationDashboard() {
 
   function loadData() {
     setLoading(true);
-    axios.get(API + "/verification/history?days=90").then(function(r) {
-      setData(r.data);
+    Promise.all([
+      axios.get(API + "/verification/history?days=90"),
+      axios.get(API + "/verification/lead-accuracy"),
+    ]).then(function(results) {
+      setData(results[0].data);
+      setLeadData(results[1].data);
       setLoading(false);
     }).catch(function(e) {
       console.error("Verification fetch error:", e);
@@ -418,6 +466,22 @@ function VerificationDashboard() {
     { name: "Under", value: stats.under_predicted, color: RESULT_COLORS.under_predicted },
     { name: "No Data", value: stats.insufficient_data, color: RESULT_COLORS.insufficient_data },
   ] : [];
+
+  // Pre-compute lead-time chart data outside JSX to avoid babel plugin issues
+  var leadStats = leadData && leadData.lead_stats ? leadData.lead_stats : [];
+  var leadChartData = leadStats.map(function(s) {
+    var color = s.accuracy_pct === null ? "#94a3b8" :
+                s.accuracy_pct >= 75 ? "#10b981" :
+                s.accuracy_pct >= 50 ? "#f59e0b" : "#ef4444";
+    return {
+      name: s.lead_days === 0 ? "Same day" : s.lead_days + "d out",
+      accuracy: s.accuracy_pct,
+      verified: s.verified_days,
+      total: s.total_days,
+      lead_days: s.lead_days,
+      color: color,
+    };
+  });
 
   return (
     <div className="min-h-screen bg-slate-100">
@@ -575,6 +639,35 @@ function VerificationDashboard() {
                     </div>
                   );
                 })()}
+              </div>
+            )}
+
+            {/* Lead-Time Accuracy */}
+            {leadChartData.length > 0 && (
+              <div className="bg-white border p-4 mb-6">
+                <p className="text-xs text-slate-500 uppercase tracking-wide mb-1">Forecast Accuracy by Lead Time</p>
+                <p className="text-[10px] text-slate-400 mb-4">How accurate are forecasts 1-6 days out? Based on stored daily snapshots vs PIREPs.</p>
+
+                <ResponsiveContainer width="100%" height={220}>
+                  <BarChart data={leadChartData} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
+                    <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                    <YAxis domain={[0, 100]} tick={{ fontSize: 11 }} tickFormatter={function(v) { return v + "%"; }} width={45} />
+                    <Tooltip
+                      formatter={function(val, name) {
+                        if (name === "accuracy") return val !== null ? val + "%" : "N/A";
+                        return val;
+                      }}
+                      labelFormatter={function(label) { return "Lead: " + label; }}
+                    />
+                    <Bar dataKey="accuracy" radius={[4, 4, 0, 0]}>
+                      {leadChartData.map(function(entry, idx) {
+                        return <Cell key={idx} fill={entry.color} />;
+                      })}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+
+                <LeadTimeTable leadStats={leadStats} />
               </div>
             )}
 
