@@ -34,6 +34,7 @@ from verification_db import (
     get_lead_verification_history,
 )
 from pirep_client import fetch_pireps
+from airmet_client import fetch_turb_airmets, check_airmet_for_date
 from verification import compute_verification, compute_accuracy
 
 ROOT_DIR = Path(__file__).parent
@@ -621,7 +622,16 @@ async def trigger_verification(date: str):
         return {"error": f"No forecast snapshot found for {date}"}
 
     pireps = await get_pireps_for_date(date)
-    result = compute_verification(forecast, pireps)
+
+    # Fetch AIRMET data
+    try:
+        airmet_records = await fetch_turb_airmets()
+        had_turb_airmet = check_airmet_for_date(airmet_records, date)
+    except Exception as e:
+        logger.warning(f"AIRMET fetch failed, defaulting to False: {e}")
+        had_turb_airmet = False
+
+    result = compute_verification(forecast, pireps, had_turb_airmet=had_turb_airmet)
     await save_verification(result)
     return result
 
@@ -656,9 +666,18 @@ async def trigger_lead_verification(date: str):
         return {"error": f"No lead-time snapshots found for {date}"}
 
     pireps = await get_pireps_for_date(date)
+
+    # Fetch AIRMET data
+    try:
+        airmet_records = await fetch_turb_airmets()
+        had_turb_airmet = check_airmet_for_date(airmet_records, date)
+    except Exception as e:
+        logger.warning(f"AIRMET fetch failed, defaulting to False: {e}")
+        had_turb_airmet = False
+
     results = []
     for snap in snapshots:
-        result = compute_verification(snap, pireps)
+        result = compute_verification(snap, pireps, had_turb_airmet=had_turb_airmet)
         result["verification_date"] = date
         result["lead_days"] = snap["lead_days"]
         await save_lead_verification(result)
@@ -678,12 +697,21 @@ async def _verification_background_loop():
             await save_pireps(pireps)
             logger.info(f"Background PIREP fetch: {len(pireps)} reports")
 
+            # Fetch AIRMET data for verification
+            try:
+                airmet_records = await fetch_turb_airmets()
+            except Exception as e:
+                logger.warning(f"Background AIRMET fetch failed: {e}")
+                airmet_records = []
+
             # Compute verification for yesterday (complete day)
             yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
+            had_turb_airmet = check_airmet_for_date(airmet_records, yesterday)
+
             forecast = await get_forecast_for_date(yesterday)
             if forecast:
                 day_pireps = await get_pireps_for_date(yesterday)
-                result = compute_verification(forecast, day_pireps)
+                result = compute_verification(forecast, day_pireps, had_turb_airmet=had_turb_airmet)
                 await save_verification(result)
                 logger.info(f"Background verification for {yesterday}: {result['verification_result']}")
             else:
@@ -694,7 +722,7 @@ async def _verification_background_loop():
             if lead_snapshots:
                 day_pireps = await get_pireps_for_date(yesterday)
                 for snap in lead_snapshots:
-                    result = compute_verification(snap, day_pireps)
+                    result = compute_verification(snap, day_pireps, had_turb_airmet=had_turb_airmet)
                     result["verification_date"] = yesterday
                     result["lead_days"] = snap["lead_days"]
                     await save_lead_verification(result)

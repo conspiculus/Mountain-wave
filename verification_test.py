@@ -5,6 +5,7 @@ import sys
 import os
 
 sys.path.insert(0, os.path.dirname(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "backend"))
 
 from backend.pirep_client import (
     parse_pirep,
@@ -15,6 +16,7 @@ from backend.pirep_client import (
     ALT_MAX,
 )
 from backend.verification import compute_verification, compute_accuracy
+from backend.airmet_client import point_in_polygon, parse_gairmet, check_airmet_for_date
 
 
 def check(label, actual, expected):
@@ -181,17 +183,18 @@ def test_verification_caution_correct():
     v = compute_verification(forecast, pireps)
     results.append(check("caution + MOD turb = correct", v["verification_result"], "correct"))
 
-    # Caution + MWAVE type = correct
-    pireps = [_make_pirep("LGT", "MWAVE")]
-    v = compute_verification(forecast, pireps)
-    results.append(check("caution + MWAVE = correct", v["verification_result"], "correct"))
+    # Caution + turb AIRMET = correct (even with only NEG PIREPs)
+    pireps = [_make_pirep("NEG")]
+    v = compute_verification(forecast, pireps, had_turb_airmet=True)
+    results.append(check("caution + AIRMET + NEG = correct", v["verification_result"], "correct"))
+    results.append(check("had_turb_airmet = 1", v["had_turb_airmet"], 1))
 
     # Caution + light turb = correct (borderline)
     pireps = [_make_pirep("LGT")]
     v = compute_verification(forecast, pireps)
     results.append(check("caution + LGT = correct (borderline)", v["verification_result"], "correct"))
 
-    # Caution + NEG only = over_predicted
+    # Caution + NEG only, no AIRMET = over_predicted
     pireps = [_make_pirep("NEG"), _make_pirep("SMTH")]
     v = compute_verification(forecast, pireps)
     results.append(check("caution + NEG/SMTH = over_predicted", v["verification_result"], "over_predicted"))
@@ -232,22 +235,189 @@ def test_verification_safe():
     return results
 
 
-def test_verification_mwave_detection():
-    """Test mountain wave PIREP detection."""
-    print("\n--- VERIFICATION: mountain wave detection ---")
+def test_verification_airmet_field():
+    """Test that had_turb_airmet and had_mwave_pirep fields are set correctly."""
+    print("\n--- VERIFICATION: AIRMET field ---")
     results = []
 
     forecast = {"forecast_date": "2026-02-07", "status": "caution"}
 
-    # MWAVE type detected
-    pireps = [_make_pirep("LGT", "MWAVE")]
-    v = compute_verification(forecast, pireps)
-    results.append(check("MWAVE detected", v["had_mwave_pirep"], 1))
+    # With AIRMET
+    pireps = [_make_pirep("LGT")]
+    v = compute_verification(forecast, pireps, had_turb_airmet=True)
+    results.append(check("had_turb_airmet = 1 when True", v["had_turb_airmet"], 1))
+    results.append(check("had_mwave_pirep always 0", v["had_mwave_pirep"], 0))
 
-    # No MWAVE
-    pireps = [_make_pirep("MOD", "CAT")]
+    # Without AIRMET (default)
     v = compute_verification(forecast, pireps)
-    results.append(check("no MWAVE", v["had_mwave_pirep"], 0))
+    results.append(check("had_turb_airmet = 0 by default", v["had_turb_airmet"], 0))
+
+    return results
+
+
+# ── AIRMET Client Tests ────────────────────────────────────────────────────
+
+def test_point_in_polygon():
+    """Test ray-casting point-in-polygon algorithm."""
+    print("\n--- AIRMET: point in polygon ---")
+    results = []
+
+    # Simple square polygon around Denver: [lon, lat] pairs
+    # Denver is at 39.7, -104.9
+    square = [
+        [-106.0, 38.0],  # SW
+        [-103.0, 38.0],  # SE
+        [-103.0, 41.0],  # NE
+        [-106.0, 41.0],  # NW
+        [-106.0, 38.0],  # close
+    ]
+
+    results.append(check("Denver inside square", point_in_polygon(39.7, -104.9, square), True))
+    results.append(check("LA outside square", point_in_polygon(34.0, -118.0, square), False))
+    results.append(check("North of square", point_in_polygon(42.0, -104.9, square), False))
+    results.append(check("South of square", point_in_polygon(37.0, -104.9, square), False))
+
+    # Triangle
+    triangle = [
+        [-106.0, 38.0],
+        [-103.0, 38.0],
+        [-104.5, 41.0],
+        [-106.0, 38.0],
+    ]
+    results.append(check("Denver inside triangle", point_in_polygon(39.7, -104.9, triangle), True))
+    results.append(check("far east outside triangle", point_in_polygon(39.0, -103.2, triangle), False))
+
+    return results
+
+
+def test_parse_gairmet():
+    """Test G-AIRMET parsing and filtering."""
+    print("\n--- AIRMET: parse_gairmet ---")
+    results = []
+
+    # TURB-LO covering Denver
+    turb_lo_denver = {
+        "properties": {
+            "hazard": "TURB-LO",
+            "validTimeFrom": "2026-02-07T06:00:00Z",
+            "validTimeTo": "2026-02-07T12:00:00Z",
+            "issueTime": "2026-02-07T05:00:00Z",
+            "severity": "MOD",
+        },
+        "geometry": {
+            "type": "Polygon",
+            "coordinates": [[
+                [-110.0, 37.0], [-100.0, 37.0], [-100.0, 42.0],
+                [-110.0, 42.0], [-110.0, 37.0],
+            ]],
+        },
+    }
+
+    # TURB-LO NOT covering Denver (Alaska polygon)
+    turb_lo_alaska = {
+        "properties": {
+            "hazard": "TURB-LO",
+            "validTimeFrom": "2026-02-07T06:00:00Z",
+            "validTimeTo": "2026-02-07T12:00:00Z",
+        },
+        "geometry": {
+            "type": "Polygon",
+            "coordinates": [[
+                [-160.0, 60.0], [-150.0, 60.0], [-150.0, 65.0],
+                [-160.0, 65.0], [-160.0, 60.0],
+            ]],
+        },
+    }
+
+    # IFR hazard (not turbulence) — should be filtered out
+    ifr = {
+        "properties": {"hazard": "IFR"},
+        "geometry": {
+            "type": "Polygon",
+            "coordinates": [[
+                [-110.0, 37.0], [-100.0, 37.0], [-100.0, 42.0],
+                [-110.0, 42.0], [-110.0, 37.0],
+            ]],
+        },
+    }
+
+    # TURB-HI with base at FL180 (should be included)
+    turb_hi_low_base = {
+        "properties": {
+            "hazard": "TURB-HI",
+            "base": 180,
+            "validTimeFrom": "2026-02-07T06:00:00Z",
+            "validTimeTo": "2026-02-07T12:00:00Z",
+        },
+        "geometry": {
+            "type": "Polygon",
+            "coordinates": [[
+                [-110.0, 37.0], [-100.0, 37.0], [-100.0, 42.0],
+                [-110.0, 42.0], [-110.0, 37.0],
+            ]],
+        },
+    }
+
+    # TURB-HI with base above FL180 (should be excluded)
+    turb_hi_high_base = {
+        "properties": {
+            "hazard": "TURB-HI",
+            "base": 250,
+            "validTimeFrom": "2026-02-07T06:00:00Z",
+            "validTimeTo": "2026-02-07T12:00:00Z",
+        },
+        "geometry": {
+            "type": "Polygon",
+            "coordinates": [[
+                [-110.0, 37.0], [-100.0, 37.0], [-100.0, 42.0],
+                [-110.0, 42.0], [-110.0, 37.0],
+            ]],
+        },
+    }
+
+    features = [turb_lo_denver, turb_lo_alaska, ifr, turb_hi_low_base, turb_hi_high_base]
+    parsed = parse_gairmet(features)
+    results.append(check("2 matches (TURB-LO Denver + TURB-HI low base)", len(parsed), 2))
+    results.append(check("first is TURB-LO", parsed[0]["hazard"], "TURB-LO"))
+    results.append(check("second is TURB-HI", parsed[1]["hazard"], "TURB-HI"))
+
+    # Empty list
+    results.append(check("empty features", len(parse_gairmet([])), 0))
+
+    return results
+
+
+def test_check_airmet_for_date():
+    """Test date matching for AIRMET records."""
+    print("\n--- AIRMET: check_airmet_for_date ---")
+    results = []
+
+    records = [
+        {
+            "hazard": "TURB-LO",
+            "valid_time_from": "2026-02-07T06:00:00Z",
+            "valid_time_to": "2026-02-07T12:00:00Z",
+            "issue_time": "2026-02-07T05:00:00Z",
+            "severity": "MOD",
+        },
+    ]
+
+    results.append(check("matching date", check_airmet_for_date(records, "2026-02-07"), True))
+    results.append(check("wrong date", check_airmet_for_date(records, "2026-02-08"), False))
+    results.append(check("day before", check_airmet_for_date(records, "2026-02-06"), False))
+    results.append(check("empty records", check_airmet_for_date([], "2026-02-07"), False))
+
+    # AIRMET spanning midnight
+    overnight = [
+        {
+            "hazard": "TURB-LO",
+            "valid_time_from": "2026-02-07T22:00:00Z",
+            "valid_time_to": "2026-02-08T04:00:00Z",
+        },
+    ]
+    results.append(check("overnight: first date", check_airmet_for_date(overnight, "2026-02-07"), True))
+    results.append(check("overnight: second date", check_airmet_for_date(overnight, "2026-02-08"), True))
+    results.append(check("overnight: unrelated date", check_airmet_for_date(overnight, "2026-02-09"), False))
 
     return results
 
@@ -300,7 +470,10 @@ def main():
     all_results.extend(test_verification_danger_correct())
     all_results.extend(test_verification_caution_correct())
     all_results.extend(test_verification_safe())
-    all_results.extend(test_verification_mwave_detection())
+    all_results.extend(test_verification_airmet_field())
+    all_results.extend(test_point_in_polygon())
+    all_results.extend(test_parse_gairmet())
+    all_results.extend(test_check_airmet_for_date())
     all_results.extend(test_compute_accuracy())
 
     total = len(all_results)

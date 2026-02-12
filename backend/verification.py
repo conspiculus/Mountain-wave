@@ -6,12 +6,13 @@ Pure functions: no I/O, no DB access. Takes data in, returns results out.
 from pirep_client import is_significant_turbulence, max_turb_intensity
 
 
-def compute_verification(forecast: dict, pireps: list) -> dict:
+def compute_verification(forecast: dict, pireps: list, had_turb_airmet: bool = False) -> dict:
     """Compare a forecast snapshot against PIREPs for the same date.
 
     Args:
         forecast: dict with at least 'forecast_date' and 'status' keys
         pireps: list of PIREP dicts for that date
+        had_turb_airmet: whether a turbulence AIRMET was active for Denver on this date
 
     Returns:
         dict ready for save_verification()
@@ -24,11 +25,6 @@ def compute_verification(forecast: dict, pireps: list) -> dict:
     turb_pirep_count = sum(1 for i in turb_intensities if is_significant_turbulence(i))
     max_intensity = max_turb_intensity(turb_intensities)
     had_turb = turb_pirep_count > 0
-    had_mwave = any(
-        p.get("turb_type") and "MWAVE" in p["turb_type"].upper()
-        for p in pireps
-        if p.get("turb_type")
-    )
 
     # Determine verification result
     if pirep_count == 0:
@@ -39,7 +35,7 @@ def compute_verification(forecast: dict, pireps: list) -> dict:
         else:
             result = "over_predicted"
     elif forecast_status == "caution":
-        if had_turb or had_mwave:
+        if had_turb or had_turb_airmet:
             result = "correct"
         else:
             # Had PIREPs but no significant turbulence
@@ -67,7 +63,8 @@ def compute_verification(forecast: dict, pireps: list) -> dict:
         "pirep_count": pirep_count,
         "turb_pirep_count": turb_pirep_count,
         "max_turb_intensity": max_intensity,
-        "had_mwave_pirep": 1 if had_mwave else 0,
+        "had_mwave_pirep": 0,
+        "had_turb_airmet": 1 if had_turb_airmet else 0,
         "verification_result": result,
     }
 

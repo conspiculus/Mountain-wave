@@ -115,6 +115,13 @@ async def init_db(pool=None):
         await conn.execute(CREATE_DAILY_VERIFICATION)
         await conn.execute(CREATE_FORECAST_LEAD_SNAPSHOTS)
         await conn.execute(CREATE_LEAD_TIME_VERIFICATION)
+        # Migration: add had_turb_airmet column to verification tables
+        await conn.execute(
+            "ALTER TABLE daily_verification ADD COLUMN IF NOT EXISTS had_turb_airmet INTEGER NOT NULL DEFAULT 0"
+        )
+        await conn.execute(
+            "ALTER TABLE lead_time_verification ADD COLUMN IF NOT EXISTS had_turb_airmet INTEGER NOT NULL DEFAULT 0"
+        )
     logger.info("Verification tables initialized in PostgreSQL")
 
 
@@ -242,17 +249,19 @@ async def save_verification(result: dict):
             """INSERT INTO daily_verification
                (verification_date, forecast_status,
                 had_turb_pireps, pirep_count, turb_pirep_count,
-                max_turb_intensity, had_mwave_pirep, verification_result)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                max_turb_intensity, had_mwave_pirep, had_turb_airmet, verification_result)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
                ON CONFLICT (verification_date)
                DO UPDATE SET forecast_status = $2,
                              had_turb_pireps = $3, pirep_count = $4,
                              turb_pirep_count = $5, max_turb_intensity = $6,
-                             had_mwave_pirep = $7, verification_result = $8""",
+                             had_mwave_pirep = $7, had_turb_airmet = $8,
+                             verification_result = $9""",
             result["verification_date"], result["forecast_status"],
             result["had_turb_pireps"], result["pirep_count"],
             result["turb_pirep_count"], result["max_turb_intensity"],
-            result["had_mwave_pirep"], result["verification_result"],
+            result["had_mwave_pirep"], result.get("had_turb_airmet", 0),
+            result["verification_result"],
         )
     logger.info(f"Saved verification for {result['verification_date']}: {result['verification_result']}")
 
@@ -397,18 +406,20 @@ async def save_lead_verification(result: dict):
             """INSERT INTO lead_time_verification
                (verification_date, lead_days, forecast_status,
                 had_turb_pireps, pirep_count, turb_pirep_count,
-                max_turb_intensity, had_mwave_pirep, verification_result)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                max_turb_intensity, had_mwave_pirep, had_turb_airmet, verification_result)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
                ON CONFLICT (verification_date, lead_days)
                DO UPDATE SET forecast_status = $3,
                              had_turb_pireps = $4, pirep_count = $5,
                              turb_pirep_count = $6, max_turb_intensity = $7,
-                             had_mwave_pirep = $8, verification_result = $9""",
+                             had_mwave_pirep = $8, had_turb_airmet = $9,
+                             verification_result = $10""",
             result["verification_date"], result["lead_days"],
             result["forecast_status"],
             result["had_turb_pireps"], result["pirep_count"],
             result["turb_pirep_count"], result["max_turb_intensity"],
-            result["had_mwave_pirep"], result["verification_result"],
+            result["had_mwave_pirep"], result.get("had_turb_airmet", 0),
+            result["verification_result"],
         )
     logger.info(f"Saved lead-time verification for {result['verification_date']} "
                 f"(lead={result['lead_days']}d): {result['verification_result']}")

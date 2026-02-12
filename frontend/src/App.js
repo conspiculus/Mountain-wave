@@ -726,7 +726,7 @@ function VerificationDashboard() {
                         <th className="p-2 text-left">PIREPs</th>
                         <th className="p-2 text-left">Turb PIREPs</th>
                         <th className="p-2 text-left">Max Turb</th>
-                        <th className="p-2 text-left">MW PIREP</th>
+                        <th className="p-2 text-left">AIRMET</th>
                         <th className="p-2 text-left">Result</th>
                       </tr>
                     </thead>
@@ -748,7 +748,7 @@ function VerificationDashboard() {
                             <td className="p-2 font-mono">{row.pirep_count}</td>
                             <td className="p-2 font-mono">{row.turb_pirep_count}</td>
                             <td className="p-2 font-mono">{row.max_turb_intensity || "—"}</td>
-                            <td className="p-2">{row.had_mwave_pirep ? "Yes" : "No"}</td>
+                            <td className="p-2">{row.had_turb_airmet ? "Yes" : "No"}</td>
                             <td className="p-2">
                               <span className="flex items-center gap-1">
                                 <span className="inline-block w-2 h-2 rounded-full" style={{ background: resultColor }}></span>
