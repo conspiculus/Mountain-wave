@@ -119,7 +119,7 @@ function MainView() {
 
         {/* 7-day forecast cards */}
         <h2 className="text-sm font-bold text-slate-600 uppercase tracking-wide mb-2">Front Range</h2>
-        <div className="flex gap-3 mb-6 overflow-x-auto pb-2">
+        <div className="flex gap-1.5 mb-6 overflow-x-auto pb-2">
           {(forecast.daily_forecasts || []).map(function(day, idx) {
             return <DayCard key={day.date} day={day} hourly={forecast.hourly_data} selectedPoint={selectedPoint} isToday={idx === 0} />;
           })}
@@ -144,35 +144,65 @@ function MainView() {
 }
 
 
-function DayCard(props) {
-  var day = props.day;
-  var bc = day.status === "safe" ? "bg-emerald-500" : day.status === "danger" ? "bg-red-500" : "bg-amber-500";
-  var bb = day.status === "safe" ? "bg-emerald-50 border-emerald-300" : day.status === "danger" ? "bg-red-50 border-red-300" : "bg-amber-50 border-amber-300";
-  var lb = day.status === "safe" ? "LOW RISK" : day.status === "danger" ? "HIGH RISK" : "CAUTION";
-
-  // Resolve displayed speed/direction based on selected point
-  var speed = day.peak_speed;
-  var direction = day.peak_direction;
-
-  if (props.selectedPoint !== "avg" && props.hourly) {
-    // Find the peak hour, then get that point's data
-    var peakHour = null;
-    for (var i = 0; i < props.hourly.length; i++) {
-      if (props.hourly[i].time_utc === day.peak_time_utc) {
-        peakHour = props.hourly[i];
-        break;
-      }
-    }
-    if (peakHour) {
-      for (var j = 0; j < peakHour.points.length; j++) {
-        if (peakHour.points[j].point_id === props.selectedPoint) {
-          speed = peakHour.points[j].speed;
-          direction = peakHour.points[j].direction;
-          break;
+function getPointData(hourly, peakTimeUtc, selectedPoint) {
+  if (selectedPoint === "avg" || !hourly || !peakTimeUtc) return null;
+  for (var i = 0; i < hourly.length; i++) {
+    if (hourly[i].time_utc === peakTimeUtc) {
+      for (var j = 0; j < hourly[i].points.length; j++) {
+        if (hourly[i].points[j].point_id === selectedPoint) {
+          return hourly[i].points[j];
         }
       }
     }
   }
+  return null;
+}
+
+
+function PeriodPanel(props) {
+  var period = props.period; // am_period or pm_period object, may be null
+
+  if (!period) {
+    return (
+      <div className="px-3.5 py-2 flex items-center gap-2">
+        <span className="text-[11px] font-bold text-slate-400 uppercase tracking-widest w-[18px]">{props.label}</span>
+        <span className="text-xs text-slate-400">No data yet</span>
+      </div>
+    );
+  }
+
+  var dotColor = period.status === "safe" ? "bg-emerald-600" : period.status === "danger" ? "bg-red-600" : "bg-amber-600";
+
+  // Resolve point-specific data if a point is selected
+  var speed = period.peak_speed;
+  var direction = period.peak_direction;
+
+  var pointData = getPointData(props.hourly, period.peak_time_utc, props.selectedPoint);
+  if (pointData) {
+    speed = pointData.speed;
+    direction = pointData.direction;
+  }
+
+  return (
+    <div className="px-3.5 py-2">
+      <div className="flex items-center gap-2 mb-1">
+        <span className="text-[11px] font-bold text-slate-400 uppercase tracking-widest w-[18px]">{props.label}</span>
+        <span className={"inline-block w-2 h-2 rounded-full flex-shrink-0 " + dotColor}></span>
+        <span className="text-[15px] font-medium text-slate-900" style={{letterSpacing: "-0.01em"}}>
+          {speed}<span className="text-xs text-slate-500">kt</span>
+          {" / "}
+          {direction}<span className="text-xs text-slate-500">&deg;</span>
+        </span>
+      </div>
+      <p className="text-[11px] text-slate-400 pl-[26px]">Peak {period.peak_time_local}</p>
+    </div>
+  );
+}
+
+
+function DayCard(props) {
+  var day = props.day;
+  var bc = day.status === "safe" ? "bg-emerald-600" : day.status === "danger" ? "bg-red-600" : "bg-amber-600";
 
   var shortDay = props.isToday ? "Today" : day.day_name.slice(0, 3);
   var shortDate = day.date.slice(5); // "02-07"
@@ -182,23 +212,19 @@ function DayCard(props) {
   }
 
   return (
-    <div className={"bg-white border overflow-hidden flex-shrink-0 " + (props.isToday ? "w-44" : "w-36")} style={{minWidth: props.isToday ? 176 : 144}}>
-      <div className={bc + " h-2"}></div>
-      <div className="p-3">
-        <div className="flex justify-between items-start mb-1">
-          <div>
-            <p className="font-bold text-sm">{shortDay}</p>
-            <p className="text-xs text-slate-400">{shortDate}</p>
-          </div>
-          <span className={"px-1.5 py-0.5 text-[10px] font-bold border " + bb}>{lb}</span>
-        </div>
-        <div className={"p-2 mb-2 border " + bb}>
-          <p className="text-lg font-bold">{speed}kt / {direction}&deg;</p>
-          <p className="text-[10px] text-slate-500">Peak at {day.peak_time_local}</p>
-        </div>
-        <p className="text-[10px] text-slate-500 mb-2 line-clamp-2">{day.mountain_wave}</p>
-        <button onClick={openDetail} className="w-full text-[10px] py-1 bg-slate-100 hover:bg-slate-200 text-slate-600 border">
-          Hourly Details
+    <div className="bg-white border border-slate-200 overflow-hidden flex-shrink-0" style={{flex: "1 0 140px", maxWidth: 168}}>
+      <div className={bc} style={{height: 6}}></div>
+      <div className="flex items-baseline justify-between" style={{padding: "10px 14px 6px"}}>
+        <span className="font-bold text-[15px] uppercase text-slate-900" style={{letterSpacing: "0.02em"}}>{shortDay}</span>
+        <span className="text-[10px] text-slate-400 font-mono" style={{letterSpacing: "0.04em"}}>{shortDate}</span>
+      </div>
+      <PeriodPanel label="AM" period={day.am_period} hourly={props.hourly} selectedPoint={props.selectedPoint} />
+      <div className="border-t border-slate-100">
+        <PeriodPanel label="PM" period={day.pm_period} hourly={props.hourly} selectedPoint={props.selectedPoint} />
+      </div>
+      <div className="border-t border-slate-100 text-center" style={{padding: "8px 14px"}}>
+        <button onClick={openDetail} className="text-[11px] text-slate-400 uppercase hover:text-slate-600 bg-transparent border-none cursor-pointer" style={{letterSpacing: "0.06em"}}>
+          Hourly Details &rarr;
         </button>
       </div>
     </div>

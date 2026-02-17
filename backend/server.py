@@ -97,6 +97,19 @@ class HourlyWind(BaseModel):
     mountain_wave: str
 
 
+class PeriodSummary(BaseModel):
+    period: str            # "AM" or "PM"
+    period_label: str      # "Morning" or "Afternoon/Evening"
+    status: str            # safe / caution / danger
+    status_reason: str
+    mountain_wave: str
+    peak_speed: int        # knots
+    peak_direction: int    # degrees
+    peak_time_utc: str
+    peak_time_local: str
+    hour_count: int
+
+
 class DaySummary(BaseModel):
     date: str              # "2026-02-07"
     day_name: str          # "Friday"
@@ -107,6 +120,8 @@ class DaySummary(BaseModel):
     peak_direction: int    # degrees
     peak_time_utc: str
     peak_time_local: str   # "2 PM MST"
+    am_period: Optional[PeriodSummary] = None
+    pm_period: Optional[PeriodSummary] = None
 
 
 class ForecastResponse(BaseModel):
@@ -353,6 +368,51 @@ def process_hourly_data(raw: dict) -> List[HourlyWind]:
 _STATUS_RANK = {"safe": 0, "caution": 1, "danger": 2}
 
 
+def _compute_period_summary(
+    candidates: List[HourlyWind], period: str, period_label: str
+) -> Optional[PeriodSummary]:
+    """Compute status summary for an AM or PM period from a list of hourly entries.
+    Returns None if no hours in the period."""
+    if not candidates:
+        return None
+
+    danger_count = sum(1 for h in candidates if h.status == "danger")
+    caution_count = sum(1 for h in candidates if h.status == "caution")
+
+    if danger_count >= 5:
+        status = "danger"
+        reason = f"{danger_count} hours of danger-level winds"
+        mw = "Strong - likely severe"
+    elif danger_count >= 1 or caution_count >= 3:
+        status = "caution"
+        parts = []
+        if danger_count:
+            parts.append(f"{danger_count} danger hr{'s' if danger_count != 1 else ''}")
+        if caution_count:
+            parts.append(f"{caution_count} caution hr{'s' if caution_count != 1 else ''}")
+        reason = ", ".join(parts) + f" out of {len(candidates)}"
+        mw = "Moderate - possible"
+    else:
+        status = "safe"
+        reason = f"Light/non-westerly winds ({len(candidates)} hours checked)"
+        mw = "None expected"
+
+    worst = max(candidates, key=lambda h: (_STATUS_RANK.get(h.status, 0), h.avg_speed))
+
+    return PeriodSummary(
+        period=period,
+        period_label=period_label,
+        status=status,
+        status_reason=reason,
+        mountain_wave=mw,
+        peak_speed=worst.avg_speed,
+        peak_direction=worst.avg_direction,
+        peak_time_utc=worst.time_utc,
+        peak_time_local=worst.time_local,
+        hour_count=len(candidates),
+    )
+
+
 def compute_daily_summaries(hourly: List[HourlyWind]) -> List[DaySummary]:
     """Group hourly data by local date (Mountain Time) and find peak conditions per day."""
     # Group hours by local date
@@ -372,11 +432,23 @@ def compute_daily_summaries(hourly: List[HourlyWind]) -> List[DaySummary]:
             continue
         candidates = days[date_str]
 
-        # Count hours at each status level
+        # Split into AM (local hour 0-11) and PM (local hour 12-23)
+        am_hours = []
+        pm_hours = []
+        for h in candidates:
+            local_hour = _parse_utc(h.time_utc).astimezone(MOUNTAIN_TZ).hour
+            if local_hour < 12:
+                am_hours.append(h)
+            else:
+                pm_hours.append(h)
+
+        am_period = _compute_period_summary(am_hours, "AM", "Morning")
+        pm_period = _compute_period_summary(pm_hours, "PM", "Afternoon/Evening")
+
+        # Day-level status from ALL hours (unchanged logic — preserves verification)
         danger_count = sum(1 for h in candidates if h.status == "danger")
         caution_count = sum(1 for h in candidates if h.status == "caution")
 
-        # Determine day-level status from hour counts
         if danger_count >= 5:
             day_status = "danger"
             day_reason = f"{danger_count} hours of danger-level winds"
@@ -411,6 +483,8 @@ def compute_daily_summaries(hourly: List[HourlyWind]) -> List[DaySummary]:
             peak_direction=worst.avg_direction,
             peak_time_utc=worst.time_utc,
             peak_time_local=worst.time_local,
+            am_period=am_period,
+            pm_period=pm_period,
         ))
 
     return summaries[:7]
