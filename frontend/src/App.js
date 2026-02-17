@@ -97,10 +97,6 @@ function MainView() {
             <button onClick={fetchForecast} className="mt-1 px-3 py-1 bg-slate-200 hover:bg-slate-300 text-slate-700">Refresh Now</button>
           </div>
         </div>
-        <div className="mt-2 flex gap-2">
-          <Link to="/verification" className="text-xs text-blue-600 hover:text-blue-800">Verification Dashboard</Link>
-          <Link to="/about" className="text-xs text-blue-600 hover:text-blue-800">About This Data</Link>
-        </div>
       </header>
 
       <main className="p-4">
@@ -130,12 +126,17 @@ function MainView() {
         </div>
       </main>
 
-      <footer className="p-4">
+      <footer className="p-4 space-y-3">
         <div className="bg-white border p-3 flex gap-4 text-sm flex-wrap">
           <span className="flex items-center gap-1"><span className="w-3 h-3 bg-emerald-500"></span> LOW RISK</span>
           <span className="flex items-center gap-1"><span className="w-3 h-3 bg-amber-500"></span> CAUTION</span>
           <span className="flex items-center gap-1"><span className="w-3 h-3 bg-red-500"></span> HIGH RISK</span>
           <span className="text-slate-400 ml-4">Risk: Westerly winds &gt;25kt at ~14,000ft (600 hPa)</span>
+        </div>
+        <div className="flex justify-center gap-2 text-sm">
+          <Link to="/verification" className="text-blue-600 hover:text-blue-800">Verification Dashboard</Link>
+          <span className="text-slate-400">/</span>
+          <Link to="/about" className="text-blue-600 hover:text-blue-800">About This Data</Link>
         </div>
       </footer>
     </div>
