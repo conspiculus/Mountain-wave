@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { BrowserRouter, Routes, Route, Link, useParams } from "react-router-dom";
 import axios from "axios";
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from "recharts";
+import AboutData from "./AboutData";
 
 var API = process.env.REACT_APP_BACKEND_URL + "/api";
 var POLL_INTERVAL = 5 * 60 * 1000; // 5 minutes
@@ -13,6 +14,7 @@ function App() {
         <Route path="/" element={<MainView />} />
         <Route path="/day/:date" element={<DayDetail />} />
         <Route path="/verification" element={<VerificationDashboard />} />
+        <Route path="/about" element={<AboutData />} />
       </Routes>
     </BrowserRouter>
   );
@@ -97,6 +99,7 @@ function MainView() {
         </div>
         <div className="mt-2 flex gap-2">
           <Link to="/verification" className="text-xs text-blue-600 hover:text-blue-800">Verification Dashboard</Link>
+          <Link to="/about" className="text-xs text-blue-600 hover:text-blue-800">About This Data</Link>
         </div>
       </header>
 

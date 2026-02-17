@@ -1,3 +1,8 @@
+/* Leaflet / Tailwind compatibility fix */
+.leaflet-container img {
+    max-width: none;
+}
+
 /* Alpine Day Theme - Mountain Flying Forecast */
 
 /* Main container */
