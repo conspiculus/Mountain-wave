@@ -580,6 +580,20 @@ async def root():
     return {"message": "Colorado Mountain Flying Forecast API"}
 
 
+@api_router.get("/health")
+async def health():
+    """Health check endpoint for Railway auto-restart."""
+    status = {"status": "ok"}
+    if _pg_pool:
+        try:
+            async with _pg_pool.acquire() as conn:
+                await conn.fetchval("SELECT 1")
+            status["database"] = "connected"
+        except Exception:
+            status["database"] = "error"
+    return status
+
+
 @api_router.get("/forecast")
 async def get_forecast():
     """Return 7-day daily forecast + hourly detail for all 5 points."""
